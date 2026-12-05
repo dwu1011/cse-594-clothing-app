@@ -1,11 +1,13 @@
 // Content script — injected into all pages.
+import { scrapeProduct, selectSizeOnPage } from './lib/scrape'
+import type { ContentRequest } from './lib/types'
 
-console.log('[Drape] Content script loaded on:', window.location.hostname)
+console.log('[Spotlight] Content script loaded on:', window.location.hostname)
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const PAGE_SCORE_THRESHOLD = 30
 const CART_REGEX = /add\s+to\s+(cart|bag|basket)|buy\s+now|select\s+size/i
-const PRICE_REGEX = /[\$£€¥]\s*[\d,]+(\.\d{1,2})?/
+const PRICE_REGEX = /[$£€¥]\s*[\d,]+(\.\d{1,2})?/
 
 const WEIGHTS = {
   resolution: 18,
@@ -353,15 +355,15 @@ function scoreImage(img: HTMLImageElement, productTitle: string): ImageResult {
 }
 
 // ─── Main detector ────────────────────────────────────────────────────────────
-function detectProductImage(): ImageResult | null {
+function detectProductImage(): (ImageResult & { alternates: string[] }) | null {
   const pageScore = scorePageForShopping()
 
   if (pageScore.total < PAGE_SCORE_THRESHOLD) {
-    console.log(`[Drape] Not a product page (score=${pageScore.total}), skipping.`)
+    console.log(`[Spotlight] Not a product page (score=${pageScore.total}), skipping.`)
     return null
   }
 
-  console.log(`[Drape] Product page detected (score=${pageScore.total})`)
+  console.log(`[Spotlight] Product page detected (score=${pageScore.total})`)
 
   const productTitle = getProductName()
   const results: ImageResult[] = []
@@ -374,7 +376,7 @@ function detectProductImage(): ImageResult | null {
   const candidates = results.filter((r) => r.verdict !== 'REJECT')
 
   if (candidates.length === 0) {
-    console.log('[Drape] No suitable product image found.')
+    console.log('[Spotlight] No suitable product image found.')
     return null
   }
 
@@ -393,9 +395,39 @@ function detectProductImage(): ImageResult | null {
   const ogImage = document.querySelector<HTMLMetaElement>('meta[property="og:image"]')
   const url = pageScore.jsonLdImageUrl ?? ogImage?.content ?? winner.element.src
 
-  console.log(`[Drape] Winner: score=${winner.score} verdict=${winner.verdict} photoType=${winner.photoType} category=${winner.category}`, winner.signals)
+  console.log(`[Spotlight] Winner: score=${winner.score} verdict=${winner.verdict} photoType=${winner.photoType} category=${winner.category}`, winner.signals)
 
-  return { ...winner, url }
+  return { ...winner, url, alternates: galleryImages(results) }
+}
+
+/** Largest available URL for an <img> (srcset/currentSrc). */
+function bestSrc(img: HTMLImageElement): string {
+  let best = img.currentSrc || img.src
+  let bestW = 0
+  for (const part of (img.srcset || '').split(',')) {
+    const [u, w] = part.trim().split(/\s+/)
+    const n = parseInt(w ?? '', 10)
+    if (u && n > bestW) {
+      bestW = n
+      best = u
+    }
+  }
+  return best
+}
+
+/** Every plausible product photo on the page (not just the winner), largest first, so the panel can pick the garment-only shot. */
+function galleryImages(results: ImageResult[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const r of [...results].sort((a, b) => b.element.naturalWidth * b.element.naturalHeight - a.element.naturalWidth * a.element.naturalHeight)) {
+    if (r.reason || r.element.naturalWidth < 300) continue
+    const u = bestSrc(r.element)
+    const key = u.split('?')[0]
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(u)
+  }
+  return out.slice(0, 14)
 }
 
 function getProductName(): string {
@@ -403,184 +435,94 @@ function getProductName(): string {
   return ogTitle?.content || document.title
 }
 
-// ─── Sidebar ──────────────────────────────────────────────────────────────────
-function showSidebar(): void {
-  const widget = document.getElementById('vtryon-widget')
-  if (widget) widget.style.display = 'none'
+// ─── Floating button → opens the Spotlight side panel ─────────────────────────
+const WIDGET_ID = 'spotlight-widget'
 
-  const existing = document.getElementById('vtryon-sidebar')
-  if (existing) {
-    existing.style.transform = 'translateX(0)'
-    return
-  }
+function injectFloatingWidget(): void {
+  if (document.getElementById(WIDGET_ID)) return
 
-  const sidebar = document.createElement('iframe')
-  sidebar.id = 'vtryon-sidebar'
-  sidebar.src = chrome.runtime.getURL('popup.html')
-  sidebar.style.cssText = `
-    position: fixed;
-    top: 20px;
-    right: 0;
-    width: 400px;
-    height: 500px;
-    border: none;
-    z-index: 2147483645;
-    border-radius: 16px 0 0 16px;
-    box-shadow: -4px 4px 32px rgba(0,0,0,0.18);
-    transform: translateX(100%);
-    transition: transform 0.28s cubic-bezier(0.4,0,0.2,1);
-  `
-
-  document.body.appendChild(sidebar)
-
-  sidebar.getBoundingClientRect()
-  sidebar.style.transform = 'translateX(0)'
-}
-
-function hideSidebar(): void {
-  const sidebar = document.getElementById('vtryon-sidebar')
-  if (sidebar) sidebar.style.transform = 'translateX(100%)'
-
-  const widget = document.getElementById('vtryon-widget')
-  if (widget) widget.style.display = 'flex'
-}
-
-window.addEventListener('message', (e) => {
-  if (e.data?.type === 'DRAPE_CLOSE') hideSidebar()
-  if (e.data?.type === 'DRAPE_HEIGHT') {
-    const sidebar = document.getElementById('vtryon-sidebar')
-    if (sidebar) sidebar.style.height = `${e.data.height}px`
-  }
-})
-
-// ─── Floating widget injection ────────────────────────────────────────────────
-function injectFloatingWidget(detected: ImageResult): void {
-  if (document.getElementById('vtryon-widget')) return
-
-  const widget = document.createElement('div')
-  widget.id = 'vtryon-widget'
-  const initialTop = Math.round(window.innerHeight * 0.25)
+  const widget = document.createElement('button')
+  widget.id = WIDGET_ID
+  widget.type = 'button'
+  widget.title = 'Try this on with Spotlight'
+  widget.setAttribute('aria-label', 'Try this on with Spotlight')
   widget.style.cssText = `
-    position: fixed;
-    right: 16px;
-    top: ${initialTop}px;
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    background: #4f46e5;
-    box-shadow: -2px 2px 12px rgba(0,0,0,0.20);
-    z-index: 2147483647;
-    cursor: grab;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    user-select: none;
-    transition: opacity 0.2s;
+    position: fixed; right: 16px; top: ${Math.round(window.innerHeight * 0.25)}px;
+    width: 52px; height: 52px; border-radius: 50%; border: none; padding: 0;
+    background: #27496d; box-shadow: 0 4px 14px rgba(0,0,0,0.22);
+    z-index: 2147483647; cursor: pointer; display: flex; align-items: center; justify-content: center;
   `
-  widget.innerHTML = `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M20.38 18H3.62a1 1 0 0 1-.73-1.68l7.54-8.27A2 2 0 0 1 12 7.5V6a2 2 0 1 1 2 2"/>
-  </svg>`
-
-  function handleClick(): void {
-    showSidebar()
-    const productName = getProductName()
-    chrome.runtime.sendMessage({
-      type: 'FETCH_CLOTHING_IMAGE',
-      url: detected.url,
-      productName,
-      fashnParams: detected.fashnParams,
+  widget.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="white" aria-hidden="true">
+    <path d="M12 2l1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9z"/></svg>`
+  widget.addEventListener('click', () => {
+    // Must be forwarded synchronously so the background keeps the user gesture for sidePanel.open
+    chrome.runtime.sendMessage({ type: 'OPEN_PANEL' }).catch(() => {
+      widget.title = 'Click the Spotlight icon in the toolbar to open'
     })
-  }
-
-  let dragStartY = 0
-  let dragStartTop = 0
-  let didDrag = false
-  let isDown = false
-
-  widget.addEventListener('pointerdown', (e) => {
-    isDown = true
-    dragStartY = e.clientY
-    dragStartTop = parseInt(widget.style.top, 10)
-    didDrag = false
-    widget.setPointerCapture(e.pointerId)
   })
-
-  widget.addEventListener('pointermove', (e) => {
-    if (!isDown) return
-    const delta = e.clientY - dragStartY
-    if (Math.abs(delta) > 4) {
-      didDrag = true
-      const newTop = Math.max(0, Math.min(window.innerHeight - 56, dragStartTop + delta))
-      widget.style.top = `${newTop}px`
-    }
-  })
-
-  widget.addEventListener('pointerup', () => {
-    isDown = false
-    if (!didDrag) handleClick()
-  })
-
-  widget.addEventListener('pointercancel', () => {
-    isDown = false
-  })
-
   document.body.appendChild(widget)
+}
+
+function removeFloatingWidget(): void {
+  document.getElementById(WIDGET_ID)?.remove()
 }
 
 // ─── Run loop ─────────────────────────────────────────────────────────────────
 function run(): void {
-  const detected = detectProductImage()
-  if (detected) injectFloatingWidget(detected)
+  if (detectProductImage()) injectFloatingWidget()
 }
 
 function runWithRetry(attempts = 5, intervalMs = 800): void {
   run()
-  if (attempts <= 1) return
-  if (document.getElementById('vtryon-widget')) return
+  if (attempts <= 1 || document.getElementById(WIDGET_ID)) return
   setTimeout(() => runWithRetry(attempts - 1, intervalMs), intervalMs)
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => runWithRetry())
-} else {
-  runWithRetry()
-}
-window.addEventListener('load', run)
+// Guard against double injection (the side panel re-injects this script into tabs opened before install).
+const w = window as unknown as { __spotlightLoaded?: boolean }
+if (!w.__spotlightLoaded) {
+  w.__spotlightLoaded = true
 
-// Watch for images that load lazily after the retry window closes.
-// Debounced to avoid re-running on every individual src swap.
-let lazyDebounce: ReturnType<typeof setTimeout> | null = null
-const lazyObserver = new MutationObserver(() => {
-  if (document.getElementById('vtryon-widget')) {
-    lazyObserver.disconnect()
-    return
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => runWithRetry())
+  } else {
+    runWithRetry()
   }
-  if (lazyDebounce) clearTimeout(lazyDebounce)
-  lazyDebounce = setTimeout(run, 400)
-})
-lazyObserver.observe(document.body, {
-  subtree: true,
-  childList: true,
-  attributes: true,
-  attributeFilter: ['src', 'srcset'],
-})
-setTimeout(() => {
-  lazyObserver.disconnect()
-  if (lazyDebounce) clearTimeout(lazyDebounce)
-}, 20000)
+  window.addEventListener('load', run)
 
-// ─── Message listener ─────────────────────────────────────────────────────────
-chrome.runtime.onMessage.addListener(
-  (message: unknown, _sender: chrome.runtime.MessageSender, sendResponse: (r: unknown) => void) => {
-    if (
-      typeof message === 'object' &&
-      message !== null &&
-      (message as Record<string, unknown>).type === 'GET_PRODUCT_IMAGE'
-    ) {
+  // Watch for lazily-loaded images for a while after load.
+  let lazyDebounce: ReturnType<typeof setTimeout> | null = null
+  const lazyObserver = new MutationObserver(() => {
+    if (document.getElementById(WIDGET_ID)) return
+    if (lazyDebounce) clearTimeout(lazyDebounce)
+    lazyDebounce = setTimeout(run, 400)
+  })
+  lazyObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'srcset'] })
+  setTimeout(() => lazyObserver.disconnect(), 20000)
+
+  // Single-page-app navigation (Zara, H&M, Uniqlo…): re-detect and tell the panel.
+  let lastUrl = location.href
+  setInterval(() => {
+    if (location.href === lastUrl) return
+    lastUrl = location.href
+    removeFloatingWidget()
+    runWithRetry()
+    chrome.runtime.sendMessage({ type: 'PAGE_CHANGED', url: location.href }).catch(() => {})
+  }, 1000)
+
+  // ─── Requests from the side panel ───────────────────────────────────────────
+  chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse: (r: unknown) => void) => {
+    const msg = message as ContentRequest
+    if (msg?.type === 'SCRAPE_PRODUCT') {
       const detected = detectProductImage()
-      sendResponse({ url: detected?.url ?? null })
+      const product = scrapeProduct(detected?.url ?? null, detected?.alternates ?? [])
+      sendResponse({ ...product, isProductPage: !!detected || product.sizes.length > 0 })
       return
     }
-    sendResponse({ ok: true })
-  }
-)
+    if (msg?.type === 'SELECT_SIZE') {
+      selectSizeOnPage(msg.label).then(sendResponse)
+      return true // async
+    }
+    // not ours: no response
+  })
+}

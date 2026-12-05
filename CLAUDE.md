@@ -13,7 +13,7 @@ npm run lint
 npm run dev
 ```
 
-There are no tests yet. There is no `npm run preview` step that makes sense for an extension — always load `dist/` directly in Chrome.
+There are no automated tests yet (see `docs/prototype-plan.md` for manual checks). There is no `npm run preview` step that makes sense for an extension — always load `dist/` directly in Chrome.
 
 ## Loading in Chrome
 
@@ -23,44 +23,32 @@ After rebuilding, click the refresh icon on the extension card (dev server HMR d
 
 ## Architecture
 
+Design: `docs/three-fits.md` (current UI), `docs/size-prototype-sico.md` (old image pipeline; see `three-fits.md` §8), `docs/prototype-plan.md` (original Figma "Prototype 3" plan). Each doc's last section lists the decisions that override earlier ones.
+
+- `fit.ts` → `fitRanges()` turns the size chart + your measurements + reviews into Slim/Regular/Oversized size ranges.
+- `looks.ts` + `useTryon.ts` render one image per fit in two steps: IDM-VTON tops / Leffa pants on the user's photo (Regular) → FLUX.1 Kontext re-fit with a detailed prompt (Slim / Oversized). `sico.ts` is the old, unused three-step pipeline.
+
 ### Extension entry points (defined in `manifest.json`)
 
 | Entry | Source | Role |
 |---|---|---|
-| Popup | `src/main.tsx` → `src/App.tsx` | User-facing UI (400px fixed width) |
-| Options page | `src/options.tsx` | Settings (API key, etc.) |
-| Background service worker | `src/background.ts` | API calls to FashnAPI; cross-origin image fetching |
-| Content script | `src/content.ts` | Injected into all pages; detects clothing images and injects "Try On" button |
+| Side panel | `sidepanel.html` → `src/sidepanel/main.tsx` → `App.tsx` | Main UI: About you → Your fit (Slim / Regular / Oversized tabs: AI image + recommended size range + two explanation dropdowns), My data. Opened by the toolbar icon or the floating button |
+| Options page | `src/options.tsx` | Hugging Face token; `options.html#camera` is the camera-permission helper tab |
+| Background service worker | `src/background.ts` | Only opens the side panel (`OPEN_PANEL`) and cleans old storage keys |
+| Content script | `src/content.ts` (+ `src/lib/scrape.ts`) | Detects product pages, shows the floating button, answers `SCRAPE_PRODUCT` / `SELECT_SIZE` |
 
-### Build pipeline
+### Libraries (`src/lib/`)
 
-`manifest.json` is the crxjs source of truth. `@crxjs/vite-plugin` reads it and automatically bundles all referenced entry points (popup HTML, background service worker, content scripts). **Do not manually configure Rollup/Rolldown entry points** — crxjs does this. The two warnings about `rollupOptions` vs `rolldownOptions` at build time are a known crxjs/Vite 8 compatibility issue and are harmless.
+- `scrape.ts` — product scraping: JSON-LD → host adapters (Amazon, Uniqlo, Everlane) → generic DOM heuristics (size buttons, size-chart tables, reviews, fit summary). Each field degrades independently.
+- `fit.ts` — pure size recommendation. Charts are treated as **body** measurements unless marked garment/laid-flat. No chart → usual size shifted by fit summary.
+- `tryon.ts` — Gradio Space client (IDM-VTON for tops, Leffa for bottoms/dresses). **Runs in the side panel**, not the service worker (MV3 workers get killed mid-request). Images are EXIF-uprighted, letterboxed to 3:4 and cropped back.
+- `segment.ts` — MediaPipe multiclass selfie segmenter (model in `public/mediapipe/`); finds the user's own clothes so the tops try-on mask covers collar, sleeves and hem.
+- `profile.ts` — profile in `chrome.storage.session`; mirrored to `local` only when "Save for next time" is on.
+- `sizes.ts` — size label normalisation/ordering.
 
-### Popup UI (`src/App.tsx`)
+### Camera
 
-Tab-based layout with two views:
-- **Try On tab**: `PhotoPanel` (user photo) + `ClothingPanel` (product image) side by side, then `ResultPanel` (full width), then "Try On" CTA button.
-- **History tab**: `HistoryPanel` showing thumbnails of past results.
-
-All panels are currently placeholder UI — no logic wired. Components live in `src/components/`.
-
-### Message passing pattern (planned)
-
-```
-Content script  →  chrome.runtime.sendMessage  →  Background service worker
-Popup           →  chrome.runtime.sendMessage  →  Background service worker
-Background      →  fetch()                     →  FashnAPI (HTTPS)
-```
-
-The background service worker is the only context that makes outbound HTTP requests (avoids CORS issues from popup/content script origins).
-
-### Storage keys (planned, `chrome.storage`)
-
-| Key | Store | Value |
-|---|---|---|
-| `userPhoto` | `local` | base64 string of user's photo |
-| `fashnApiKey` | `sync` | FashnAPI key |
-| `history` | `local` | Array of last 5 `{ resultBase64, productName, timestamp }` |
+`src/sidepanel/GuidedCamera.tsx` uses MediaPipe Pose (WASM + model bundled in `public/mediapipe/`, lazy-loaded; CSP has `'wasm-unsafe-eval'`) to tell the user to step back and auto-capture after a 3-2-1 countdown. Side panels can't show Chrome's permission prompt, so the first time the panel opens `options.html#camera`, which grants permission and messages `CAMERA_GRANTED`.
 
 ## Key Constraints
 
