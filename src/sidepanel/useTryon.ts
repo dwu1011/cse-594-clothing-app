@@ -3,7 +3,7 @@
 // fit.ts and are shown next to the image, but are not part of the prompt — the images are general looks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fitRanges, type FitKey, type FitRanges, type Profile } from '../lib/fit'
-import { DEFAULT_MODEL, fitPrompt, runNanoBanana, withFeedback, type Feedback } from '../lib/nanoBanana'
+import { DEFAULT_MODEL, fitPrompt, mannequinPrompt, runNanoBanana, withFeedback, type Feedback } from '../lib/nanoBanana'
 import { blobToDataUrl, normalizeImage } from '../lib/tryon'
 import type { ProductInfo } from '../lib/types'
 
@@ -39,7 +39,9 @@ function memo<T>(map: Map<string, Promise<T>>, k: string, make: () => Promise<T>
 }
 
 export function useTryon(product: ProductInfo | null, profile: Profile | null, garmentUrl: string | null, apiKey: string, model: string) {
-  const key = product && profile?.photo && garmentUrl ? `${garmentUrl}|${profile.photo.length}|${profile.photo.slice(-32)}` : null
+  // no photo → the garment is shown on a mannequin
+  const who = profile?.photo ? `${profile.photo.length}|${profile.photo.slice(-32)}` : 'mannequin'
+  const key = product && profile && garmentUrl ? `${garmentUrl}|${who}` : null
   const ranges: FitRanges | null = useMemo(() => (product && profile ? fitRanges(profile, product) : null), [product, profile])
   const [jobs, setJobs] = useState<Record<string, Job>>({})
   const jobsRef = useRef(jobs)
@@ -79,7 +81,7 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
   const ensureFit = useCallback(
     async (fit: FitKey, force = false, feedback?: Feedback) => {
       const target = idFor(fit)
-      if (!target || !product || !profile?.photo || !garmentUrl || !apiKey || !key) return
+      if (!target || !product || !profile || !garmentUrl || !apiKey || !key) return
       const { id, range } = target
       const existing = jobsRef.current[id]
       const orphaned = existing?.status === 'running' && !!owner.current.get(id)?.aborted
@@ -111,8 +113,9 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
       try {
         const garment = await memo(garmentRef.current, garmentUrl, () => fetchGarment(garmentUrl))
         stage = 'nano banana'
-        status(`Creating the ${fit} look with Nano Banana…`)
-        const prompt = withFeedback(fitPrompt(product.category, fit, product.title), product.category, fit, feedback)
+        status(`Creating the ${fit} look${profile.photo ? '' : ' on a mannequin'} with Nano Banana…`)
+        const base = profile.photo ? fitPrompt(product.category, fit, product.title) : mannequinPrompt(product.category, fit, product.title)
+        const prompt = withFeedback(base, product.category, fit, feedback)
         const image = await runNanoBanana({ apiKey, model: modelId, personDataUrl: profile.photo, garmentDataUrl: garment, prompt, signal })
         if (signal.aborted) return dropIfRunning(id, signal)
         setJob(id, { status: 'done', image, rep: range.rep, prompt })

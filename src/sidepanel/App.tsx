@@ -564,15 +564,7 @@ function PreviewBox({
   const current = job
 
   let body
-  if (!hasPhoto) {
-    body = (
-      <div className="text-center px-4 space-y-2">
-        <BodyOutline className="h-24 mx-auto text-slate-300" />
-        <p className="text-[13px] text-slate-600">Add a photo to see this on you.</p>
-        <LinkButton onClick={onAddPhoto}>Add a photo</LinkButton>
-      </div>
-    )
-  } else if (!token) {
+  if (!token) {
     body = (
       <div className="text-center px-4 space-y-2">
         <p className="text-[13px] text-slate-600">Add your Gemini API key in Settings to generate previews.</p>
@@ -617,6 +609,11 @@ function PreviewBox({
   return (
     <div className="space-y-2">
       <div className="bg-slate-50 rounded-xl min-h-[220px] flex items-center justify-center p-2">{body}</div>
+      {!hasPhoto && (
+        <p className="text-center text-[12px] text-slate-600">
+          Shown on a mannequin because you haven’t added a photo · <LinkButton onClick={onAddPhoto}>Add a photo</LinkButton> to see it on you
+        </p>
+      )}
       {done && (
         <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[12px] text-amber-900">
           <p className="font-semibold">✦ This is an AI-generated image, and AI can make mistakes.</p>
@@ -632,7 +629,7 @@ function PreviewBox({
               <p className="font-semibold text-[13px] text-slate-800">What looks wrong?</p>
               <p className="text-slate-500">Pick anything that applies. The new image will be told to fix it.</p>
               <div className="flex flex-wrap gap-1.5">
-                {ISSUES.map((i) => (
+                {ISSUES.filter((i) => hasPhoto || (i !== 'body' && i !== 'old-clothes')).map((i) => (
                   <Chip key={i} selected={wrong.issues.includes(i)} onClick={() => toggleIssue(i)}>
                     {issueLabel(i, fit)}
                   </Chip>
@@ -713,7 +710,7 @@ function Hub({
   const r = ranges[fit]
   const none = ranges.basis === 'none'
   const soldOut = r.sizes.filter((sz) => !ranges.rows.find((row) => row.size === sz)?.available)
-  const caption = `The garment’s shape and size, and your body, might not look exactly right. The size recommendation below is based on your measurements and ${product.site}’s size guide.`
+  const caption = `${profile.photo ? 'The garment’s shape and size, and your body,' : 'The garment’s shape and size'} might not look exactly right. The size recommendation below is based on your measurements and ${product.site}’s size guide.`
 
   return (
     <div className="space-y-4">

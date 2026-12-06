@@ -84,6 +84,26 @@ export function fitPrompt(category: Category, fit: FitKey, title: string): strin
   )
 }
 
+const MANNEQUIN_OTHER: Record<Kind, string> = {
+  top: 'plain, neutral grey straight trousers',
+  bottom: 'a plain white fitted t-shirt',
+  dress: 'nothing else',
+}
+
+/** Prompt when the user has no photo: the garment on a neutral mannequin. The only image is the product photo. */
+export function mannequinPrompt(category: Category, fit: FitKey, title: string): string {
+  const k = kindOf(category)
+  const what = k === 'top' ? 'top' : k === 'bottom' ? 'bottoms' : 'dress or one-piece'
+  return (
+    `Product try-on on a mannequin. The image is a product photo of a ${what}: "${title}". ` +
+    `Create a photorealistic full-body studio photo of a plain, faceless, matte light-grey mannequin with average adult proportions, ` +
+    `standing straight and facing the camera, on a plain light-grey background with soft even lighting, wearing this garment. ` +
+    `${FIT_LOOK[k][fit]} ` +
+    `Copy the garment exactly from the image: same colour, fabric, texture, pattern, print, logos, neckline, buttons, pockets, ruffles, layers and every other detail, and its own length. ` +
+    `The mannequin also wears ${MANNEQUIN_OTHER[k]}. No real person, no face, no text. Show the whole mannequin from head to feet in a 3:4 portrait frame.`
+  )
+}
+
 // ─── API call ────────────────────────────────────────────────────────────────
 
 const ASPECTS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9'] as const
@@ -112,7 +132,8 @@ function nearestAspect(ratio: number): string {
 export interface NanoBananaInput {
   apiKey: string
   model: string
-  personDataUrl: string
+  /** the user's photo; without one the garment is shown on a mannequin (see mannequinPrompt) */
+  personDataUrl?: string
   garmentDataUrl: string
   prompt: string
   signal?: AbortSignal
@@ -127,14 +148,15 @@ interface GeminiPart {
 
 /** Returns the generated image as a data URL. */
 export async function runNanoBanana(input: NanoBananaInput): Promise<string> {
-  const person = await inline(input.personDataUrl)
+  const person = input.personDataUrl ? await inline(input.personDataUrl) : null
   const garment = await inline(input.garmentDataUrl)
+  const images = person ? [{ inline_data: person.inline_data }, { inline_data: garment.inline_data }] : [{ inline_data: garment.inline_data }]
   const res = await fetch(`${API}/${encodeURIComponent(input.model)}:generateContent`, {
     method: 'POST',
     headers: { 'x-goog-api-key': input.apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: input.prompt }, { inline_data: person.inline_data }, { inline_data: garment.inline_data }] }],
-      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: nearestAspect(person.ratio) } },
+      contents: [{ parts: [{ text: input.prompt }, ...images] }],
+      generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: person ? nearestAspect(person.ratio) : '3:4' } },
     }),
     signal: input.signal,
   })
