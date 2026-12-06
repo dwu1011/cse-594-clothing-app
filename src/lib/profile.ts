@@ -36,7 +36,8 @@ export async function deleteAllData(): Promise<void> {
   await chrome.storage.local.remove([KEY, SAVE_KEY, 'userPhoto', 'pendingClothing', 'tryonResult', 'tryonHistory'])
 }
 
-export async function getHfToken(): Promise<string> {
-  const { hfToken } = await chrome.storage.sync.get('hfToken')
-  return ((hfToken as string | undefined) ?? '').trim()
+/** Gemini API key and image model for Nano Banana try-ons, from Settings. */
+export async function getGeminiSettings(): Promise<{ apiKey: string; model: string }> {
+  const { geminiKey, geminiModel } = await chrome.storage.sync.get(['geminiKey', 'geminiModel'])
+  return { apiKey: ((geminiKey as string | undefined) ?? '').trim(), model: ((geminiModel as string | undefined) ?? '').trim() }
 }

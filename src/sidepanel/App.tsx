@@ -2,7 +2,7 @@
 // 1 About you (photo guide → camera → measurements)  2 Your fit (Slim / Regular / Oversized, with size ranges)
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { EMPTY_PROFILE, FIT_FOR_PREF, FIT_KEYS, FIT_LABEL, areaName, type FitKey, type FitRanges, type Profile } from '../lib/fit'
-import { deleteAllData, getHfToken, loadProfile, saveProfile, setSaveEnabled } from '../lib/profile'
+import { deleteAllData, getGeminiSettings, loadProfile, saveProfile, setSaveEnabled } from '../lib/profile'
 import { blobToDataUrl, normalizeImage } from '../lib/tryon'
 import { ALPHA_SIZES, NUMERIC_SIZES, WAIST_SIZES } from '../lib/sizes'
 import type { Area, Category, PreferredFit, ProductInfo } from '../lib/types'
@@ -33,6 +33,7 @@ export default function App() {
   const [sheet, setSheet] = useState<SheetState>(null)
   const [photoChecks, setPhotoChecks] = useState<CapturedPhoto['checks']>(null)
   const [token, setToken] = useState<string>('')
+  const [model, setModel] = useState<string>('')
   // the fit tab the user picked for the current product (otherwise their preferred fit)
   const [fitChoice, setFitChoice] = useState<{ url: string; fit: FitKey } | null>(null)
 
@@ -43,9 +44,14 @@ export default function App() {
       setSaveEnabledState(s)
       setScreen(p ? 'hub' : 'photo-guide')
     })
-    getHfToken().then(setToken)
+    const loadGemini = () =>
+      getGeminiSettings().then((g) => {
+        setToken(g.apiKey)
+        setModel(g.model)
+      })
+    loadGemini()
     const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area === 'sync' && changes.hfToken) getHfToken().then(setToken)
+      if (area === 'sync' && (changes.geminiKey || changes.geminiModel)) loadGemini()
     }
     chrome.storage.onChanged.addListener(onChange)
     return () => chrome.storage.onChanged.removeListener(onChange)
@@ -79,7 +85,7 @@ export default function App() {
   const usingModelPhoto = !!product && picked?.page === product.url && picked.modelPhoto
 
   // ── one try-on image per fit; only the active tab renders ──
-  const tryon = useTryon(product, profile, garmentUrl, token)
+  const tryon = useTryon(product, profile, garmentUrl, token, model)
   const { ensureFit } = tryon
   useEffect(() => {
     if (screen === 'hub') ensureFit(fit)
@@ -503,7 +509,7 @@ function PreviewBox({
   } else if (!token) {
     body = (
       <div className="text-center px-4 space-y-2">
-        <p className="text-[13px] text-slate-600">Connect your free Hugging Face token to generate previews.</p>
+        <p className="text-[13px] text-slate-600">Add your Gemini API key in Settings to generate previews.</p>
         <LinkButton onClick={() => chrome.runtime.openOptionsPage()}>Open settings</LinkButton>
       </div>
     )
@@ -522,7 +528,7 @@ function PreviewBox({
       <div className="text-center px-4 space-y-2">
         <Spinner className="w-7 h-7 mx-auto" />
         <p className="text-[13px] text-slate-600">{current?.status === 'running' ? current.message : 'Starting…'}</p>
-        <p className="text-[11px] text-slate-400">{secs}s · previews usually take 30–90 seconds</p>
+        <p className="text-[11px] text-slate-400">{secs}s · each fit usually takes 10–30 seconds</p>
       </div>
     )
   }
@@ -749,7 +755,6 @@ function SizesExplainer({ ranges, product }: { ranges: FitRanges; product: Produ
 }
 
 function FitExplainer({ fit, job, product }: { fit: FitKey; job: Job | undefined; product: ProductInfo }) {
-  const cat = product.category
   const done = job?.status === 'done' ? job : null
   return (
     <Disclosure title="How we determined the fit (and made the image)">
@@ -762,38 +767,16 @@ function FitExplainer({ fit, job, product }: { fit: FitKey; job: Job | undefined
         <b>The image</b> shows a general {FIT_LABEL[fit].toLowerCase()} look of this product on you. It is not drawn from the exact measurements in{' '}
         {product.site}’s size guide, so it approximates the fit — use the size range for the actual size.
       </p>
-      {cat === 'tops' || cat === 'bottoms' ? (
-        <ol className="list-decimal pl-4 space-y-0.5">
-          <li>
-            {cat === 'tops' ? 'IDM-VTON' : 'Leffa (the pants model)'} puts the product photo (a photo of just the garment) on your photo at a regular fit
-            {cat === 'tops' ? ', worn untucked, inside an area drawn from your pose (collar to below the hips, plus both arms) so your own top is fully covered' : ''}.
-          </li>
-          <li>
-            Slim and oversized: FLUX.1 Kontext re-fits that image from a detailed description —{' '}
-            {cat === 'tops'
-              ? 'oversized: dropped shoulders, wide boxy body, looser sleeves, longer hem; slim: shoulder seams on the shoulders, close through the chest and waist, narrow sleeves, shorter hem'
-              : 'oversized: loose waist, wide legs hanging away from yours, hems pooling over the shoes; slim: close through the hips and thighs, tapered to narrow ankles'}
-. Only the garment is taken from that edit: your face, hair, arms, hands, legs and background come from the regular image, so the AI can’t make you look bigger or smaller.
-          </li>
-        </ol>
-      ) : (
-        <p>Fit-specific images are available for tops and pants. For this product the same regular try-on is shown for every fit.</p>
-      )}
-      {done?.debug && (
-        <div className="grid grid-cols-3 gap-1">
-          {[
-            ['1 · try-on area (red)', done.debug.mask],
-            ['1 · regular fit', done.debug.regular],
-            ['2 · raw AI edit (before your body is restored)', done.debug.edited],
-          ].map(([label, src]) =>
-            src ? (
-              <figure key={label}>
-                <img src={src} alt={label} className="w-full rounded" />
-                <figcaption className="text-center text-[10px] text-slate-500">{label}</figcaption>
-              </figure>
-            ) : null,
-          )}
-        </div>
+      <p>
+        <b>How it’s made:</b> one call to Nano Banana (Google’s Gemini image model) with your photo, the product photo and a fixed
+        description of a {FIT_LABEL[fit].toLowerCase()} fit for this kind of garment. Your measurements and the size range above are not part of the
+        prompt, so the image shows the general look of the fit, not a specific size.
+      </p>
+      {done?.prompt && (
+        <details className="text-[11px] text-slate-500">
+          <summary className="cursor-pointer">Prompt used</summary>
+          <p className="mt-1">{done.prompt}</p>
+        </details>
       )}
     </Disclosure>
   )
@@ -865,7 +848,7 @@ function MyData({
           <input type="checkbox" checked={saveEnabled} onChange={(e) => onToggleSave(e.target.checked)} className="w-5 h-5 accent-slate-700" />
         </label>
         <p className="text-[11px] text-slate-500">
-          Previews are made by sending your photo and the product photo to a public Hugging Face model (IDM-VTON or Leffa) using your token.
+          Previews are made by sending your photo and the product photo to Google’s Gemini API (Nano Banana) with your API key.
         </p>
         <Secondary danger onClick={onDelete}>
           Delete my data

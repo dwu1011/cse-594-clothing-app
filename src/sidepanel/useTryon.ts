@@ -1,11 +1,10 @@
-// One try-on image per fit (Slim / Regular / Oversized) — two steps (docs/three-fits.md, "Two-step looks"):
-//   1. Regular: IDM-VTON (tops) / Leffa (pants) on the user's own photo   (cached per photo + product photo)
-//   2. Slim / Oversized: FLUX.1 Kontext re-fits the regular render from a detailed prompt (lib/looks.ts)
-// Images are general looks, not exact sizes (the caption says so). Dresses / unknown: one regular try-on for every fit.
+// One try-on image per fit (Slim / Regular / Oversized): a single Nano Banana call each, with the user's photo, the
+// product photo and a curated prompt for that fit (lib/nanoBanana.ts, docs/nano-banana.md). The size ranges come from
+// fit.ts and are shown next to the image, but are not part of the prompt — the images are general looks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fitRanges, type FitKey, type FitRanges, type Profile } from '../lib/fit'
-import { makeRegular, renderLook, type LookResult, type RegularBase } from '../lib/looks'
-import { blobToDataUrl, normalizeImage, runTryon, type TryonResult } from '../lib/tryon'
+import { DEFAULT_MODEL, fitPrompt, runNanoBanana } from '../lib/nanoBanana'
+import { blobToDataUrl, normalizeImage } from '../lib/tryon'
 import type { ProductInfo } from '../lib/types'
 
 export type Job =
@@ -16,7 +15,8 @@ export type Job =
       /** size the image represents (null = illustration at the fit's target room) */
       rep: string | null
       note?: string
-      debug?: { mask?: string; regular?: string; edited?: string }
+      /** the prompt Nano Banana was given */
+      prompt?: string
     }
   | { status: 'error'; message: string }
 
@@ -36,17 +36,16 @@ function memo<T>(map: Map<string, Promise<T>>, k: string, make: () => Promise<T>
   return p
 }
 
-export function useTryon(product: ProductInfo | null, profile: Profile | null, garmentUrl: string | null, token: string) {
+export function useTryon(product: ProductInfo | null, profile: Profile | null, garmentUrl: string | null, apiKey: string, model: string) {
   const key = product && profile?.photo && garmentUrl ? `${garmentUrl}|${profile.photo.length}|${profile.photo.slice(-32)}` : null
   const ranges: FitRanges | null = useMemo(() => (product && profile ? fitRanges(profile, product) : null), [product, profile])
   const [jobs, setJobs] = useState<Record<string, Job>>({})
   const jobsRef = useRef(jobs)
   const garmentRef = useRef(new Map<string, Promise<string>>())
-  const regularRef = useRef(new Map<string, Promise<RegularBase>>())
-  const plainRef = useRef(new Map<string, Promise<TryonResult>>())
   const ctl = useRef<{ key: string | null; ac: AbortController }>({ key: null, ac: new AbortController() })
   /** which run (its abort signal) owns each job, so a stale run can't block or delete a newer one */
   const owner = useRef(new Map<string, AbortSignal>())
+  const modelId = model || DEFAULT_MODEL
 
   const setJob = useCallback((id: string, job: Job) => {
     jobsRef.current = { ...jobsRef.current, [id]: job }
@@ -63,41 +62,27 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
     setJobs(rest)
   }, [])
 
-  /** Step 1 is shared by all fits of a product: its progress goes to every fit of this key that is waiting on it. */
-  const broadcast = useCallback(
-    (k: string, message: string) => {
-      for (const [id, j] of Object.entries(jobsRef.current)) if (id.startsWith(`${k}|`) && j.status === 'running') setJob(id, { ...j, message })
-    },
-    [setJob],
-  )
-
   useEffect(() => () => ctl.current.ac.abort(), [])
 
   const idFor = useCallback(
     (fit: FitKey) => {
       if (!key || !ranges || !profile) return null
-      const r = ranges[fit]
-      // images are general looks, so they only depend on the photo and the product photo
-      return { id: `${key}|${fit}`, range: r }
+      // images are general looks: they depend on the photo, the product photo, the fit and the model
+      return { id: `${key}|${fit}|${modelId}`, range: ranges[fit] }
     },
-    [key, ranges, profile],
+    [key, ranges, profile, modelId],
   )
 
   const ensureFit = useCallback(
     async (fit: FitKey, force = false) => {
       const target = idFor(fit)
-      if (!target || !product || !profile?.photo || !garmentUrl || !token || !key) return
+      if (!target || !product || !profile?.photo || !garmentUrl || !apiKey || !key) return
       const { id, range } = target
       const existing = jobsRef.current[id]
       const orphaned = existing?.status === 'running' && !!owner.current.get(id)?.aborted
       if (existing && !orphaned && !(force && existing.status === 'error')) return
 
       if (ctl.current.key !== key) {
-        // the old key's shared step-1 promises are tied to the aborted signal: forget them so a later visit restarts
-        if (ctl.current.key) {
-          regularRef.current.delete(ctl.current.key)
-          plainRef.current.delete(ctl.current.key)
-        }
         ctl.current.ac.abort()
         ctl.current = { key, ac: new AbortController() }
       }
@@ -109,54 +94,24 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
         if (!j || j.status === 'running') setJob(id, { status: 'running', message, started })
       }
       status('Loading the product photo…')
-      const cat = product.category
-      const photo = profile.photo
       let stage = 'product photo'
 
       try {
         const garment = await memo(garmentRef.current, garmentUrl, () => fetchGarment(garmentUrl))
-
-        if (cat !== 'tops' && cat !== 'bottoms') {
-          // dresses / unknown: one regular try-on for every fit
-          stage = 'try-on'
-          const r = await memo(plainRef.current, key, () =>
-            runTryon({ personDataUrl: photo, garmentDataUrl: garment, category: cat, description: `${product.title}, regular fit`, token, signal, onStatus: status }),
-          )
-          if (signal.aborted) return dropIfRunning(id, signal)
-          setJob(id, { status: 'done', image: r.image, rep: range.rep, note: 'Fit-specific images are available for tops and pants; this shows the regular try-on.' })
-          return
-        }
-
-        stage = 'regular fit'
-        status('Step 1 · Fitting the garment: starting…')
-        const k = key
-        const base = await memo(regularRef.current, key, () =>
-          makeRegular({ category: cat, photo, garment, title: product.title, token, signal, onStatus: (m) => {
-            if (!signal.aborted) broadcast(k, `Step 1 · Fitting the garment: ${m}`)
-          } }),
-        )
+        stage = 'nano banana'
+        status(`Creating the ${fit} look with Nano Banana…`)
+        const prompt = fitPrompt(product.category, fit, product.title)
+        const image = await runNanoBanana({ apiKey, model: modelId, personDataUrl: profile.photo, garmentDataUrl: garment, prompt, signal })
         if (signal.aborted) return dropIfRunning(id, signal)
-
-        let r: LookResult = { image: base.regularImage }
-        if (fit !== 'regular') {
-          stage = 'look'
-          r = await renderLook(base, fit, { token, signal, onStatus: (m) => status(`Step 2 · ${fit[0].toUpperCase()}${fit.slice(1)} look: ${m}`) })
-        }
-        if (signal.aborted) return dropIfRunning(id, signal)
-        setJob(id, { status: 'done', image: r.image, rep: range.rep, note: r.note ?? base.note, debug: { mask: base.maskPreview, regular: base.regularImage, edited: r.edited } })
+        setJob(id, { status: 'done', image, rep: range.rep, prompt })
       } catch (err) {
         if (signal.aborted) return dropIfRunning(id, signal)
         const message = err instanceof Error ? err.message : String(err)
-        const where: Record<string, string> = {
-          'product photo': 'Couldn’t load the product photo',
-          'regular fit': `Couldn’t fit the garment on your photo (${cat === 'bottoms' ? 'Leffa' : 'IDM-VTON'})`,
-          'try-on': 'The try-on failed',
-          look: `Couldn’t make the ${fit} look (FLUX.1 Kontext)`,
-        }
-        setJob(id, { status: 'error', message: `${where[stage] ?? 'Something went wrong'}: ${message}` })
+        const where = stage === 'product photo' ? 'Couldn’t load the product photo' : `Couldn’t make the ${fit} look`
+        setJob(id, { status: 'error', message: `${where}: ${message}` })
       }
     },
-    [idFor, product, profile, garmentUrl, token, key, setJob, dropIfRunning, broadcast],
+    [idFor, product, profile, garmentUrl, apiKey, modelId, key, setJob, dropIfRunning],
   )
 
   const jobForFit = useCallback(

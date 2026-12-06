@@ -2,6 +2,7 @@
 import { StrictMode, useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import { DEFAULT_MODEL, NANO_BANANA_MODELS } from './lib/nanoBanana'
 
 const inputStyle = {
   padding: '0.5rem 0.75rem',
@@ -13,17 +14,19 @@ const labelStyle = { fontWeight: 600, fontSize: '0.9rem', marginTop: '0.5rem' }
 const hintStyle = { fontSize: '0.8rem', color: '#6b7280', margin: 0 }
 
 function Options() {
-  const [token, setToken] = useState('')
+  const [key, setKey] = useState('')
+  const [model, setModel] = useState<string>(DEFAULT_MODEL)
   const [saved, setSaved] = useState(false)
 
   useEffect(() => {
-    chrome.storage.sync.get('hfToken', (result) => {
-      if (result.hfToken) setToken(result.hfToken as string)
+    chrome.storage.sync.get(['geminiKey', 'geminiModel'], (result) => {
+      if (result.geminiKey) setKey(result.geminiKey as string)
+      if (result.geminiModel) setModel(result.geminiModel as string)
     })
   }, [])
 
   const handleSave = () => {
-    chrome.storage.sync.set({ hfToken: token.trim() }, () => {
+    chrome.storage.sync.set({ geminiKey: key.trim(), geminiModel: model }, () => {
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     })
@@ -33,22 +36,33 @@ function Options() {
     <div style={{ padding: '1.5rem', fontFamily: 'sans-serif', maxWidth: '480px' }}>
       <h1 style={{ marginBottom: '1rem', fontSize: '1.75rem', fontWeight: 700 }}>Spotlight — Settings</h1>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-        <label htmlFor="hfToken" style={labelStyle}>
-          Hugging Face Token
+        <label htmlFor="geminiKey" style={labelStyle}>
+          Gemini API key
         </label>
         <input
-          id="hfToken"
+          id="geminiKey"
           type="password"
-          value={token}
-          onChange={(e) => { setToken(e.target.value); setSaved(false) }}
-          placeholder="hf_..."
+          value={key}
+          onChange={(e) => { setKey(e.target.value); setSaved(false) }}
+          placeholder="AIza..."
           autoComplete="off"
           style={inputStyle}
         />
         <p style={hintStyle}>
-          Create one at huggingface.co → Settings → Access Tokens (Read access is enough).
-          Try-ons use your account's free ZeroGPU quota, which is much larger with PRO.
+          Create one at aistudio.google.com → Get API key. Try-on images use Nano Banana (Gemini image generation), which is billed per image on
+          your Google account.
         </p>
+
+        <label htmlFor="geminiModel" style={labelStyle}>
+          Image model
+        </label>
+        <select id="geminiModel" value={model} onChange={(e) => { setModel(e.target.value); setSaved(false) }} style={inputStyle}>
+          {NANO_BANANA_MODELS.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.5rem' }}>
           <button

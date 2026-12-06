@@ -23,17 +23,17 @@ After rebuilding, click the refresh icon on the extension card (dev server HMR d
 
 ## Architecture
 
-Design: `docs/three-fits.md` (current UI), `docs/size-prototype-sico.md` (old image pipeline; see `three-fits.md` §8), `docs/prototype-plan.md` (original Figma "Prototype 3" plan). Each doc's last section lists the decisions that override earlier ones.
+Design: `docs/nano-banana.md` (current image pipeline, branch `nano-banana`), `docs/three-fits.md` (UI), `docs/size-prototype-sico.md` (old image pipeline; see `three-fits.md` §8), `docs/prototype-plan.md` (original Figma "Prototype 3" plan). Each doc's last section lists the decisions that override earlier ones.
 
 - `fit.ts` → `fitRanges()` turns the size chart + your measurements + reviews into Slim/Regular/Oversized size ranges.
-- `looks.ts` + `useTryon.ts` render one image per fit in two steps: IDM-VTON tops / Leffa pants on the user's photo (Regular) → FLUX.1 Kontext re-fit with a detailed prompt (Slim / Oversized). `sico.ts` is the old, unused three-step pipeline.
+- `nanoBanana.ts` + `useTryon.ts` render one image per fit with a single Nano Banana (Gemini image) call: user's photo + product photo + a curated prompt per fit and garment kind. Measurements / size ranges are **not** in the prompt.
 
 ### Extension entry points (defined in `manifest.json`)
 
 | Entry | Source | Role |
 |---|---|---|
 | Side panel | `sidepanel.html` → `src/sidepanel/main.tsx` → `App.tsx` | Main UI: About you → Your fit (Slim / Regular / Oversized tabs: AI image + recommended size range + two explanation dropdowns), My data. Opened by the toolbar icon or the floating button |
-| Options page | `src/options.tsx` | Hugging Face token; `options.html#camera` is the camera-permission helper tab |
+| Options page | `src/options.tsx` | Gemini API key + image model; `options.html#camera` is the camera-permission helper tab |
 | Background service worker | `src/background.ts` | Only opens the side panel (`OPEN_PANEL`) and cleans old storage keys |
 | Content script | `src/content.ts` (+ `src/lib/scrape.ts`) | Detects product pages, shows the floating button, answers `SCRAPE_PRODUCT` / `SELECT_SIZE` |
 
@@ -41,8 +41,8 @@ Design: `docs/three-fits.md` (current UI), `docs/size-prototype-sico.md` (old im
 
 - `scrape.ts` — product scraping: JSON-LD → host adapters (Amazon, Uniqlo, Everlane) → generic DOM heuristics (size buttons, size-chart tables, reviews, fit summary). Each field degrades independently.
 - `fit.ts` — pure size recommendation. Charts are treated as **body** measurements unless marked garment/laid-flat. No chart → usual size shifted by fit summary.
-- `tryon.ts` — Gradio Space client (IDM-VTON for tops, Leffa for bottoms/dresses). **Runs in the side panel**, not the service worker (MV3 workers get killed mid-request). Images are EXIF-uprighted, letterboxed to 3:4 and cropped back.
-- `segment.ts` — MediaPipe multiclass selfie segmenter (model in `public/mediapipe/`); finds the user's own clothes so the tops try-on mask covers collar, sleeves and hem.
+- `nanoBanana.ts` — Gemini `generateContent` client (`x-goog-api-key`, v1) and the curated Slim / Regular / Oversized prompts for tops, bottoms and dresses. **Runs in the side panel**, not the service worker (MV3 workers get killed mid-request).
+- `tryon.ts` — image helpers (`normalizeImage`, data-URL conversion). Still contains the old Hugging Face Space clients, now unused.
 - `profile.ts` — profile in `chrome.storage.session`; mirrored to `local` only when "Save for next time" is on.
 - `sizes.ts` — size label normalisation/ordering.
 
