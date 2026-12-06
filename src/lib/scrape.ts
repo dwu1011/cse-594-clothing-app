@@ -229,7 +229,8 @@ function getSizes(product: Json | undefined): { sizes: SizeOption[]; selected?: 
   const variants = (product?.hasVariant as Json[] | undefined) ?? []
   const sizes: SizeOption[] = []
   for (const v of variants) {
-    const label = typeof v.size === 'string' ? v.size : (/[-/|]\s*([^-/|]+)$/.exec(String(v.name ?? ''))?.[1] ?? '')
+    // "Name - M", "Name | 28", "Name - 29 / 32" (waist / length: keep both, a "/" is not a separator here)
+    const label = typeof v.size === 'string' ? v.size : (/\s[-–|]\s*([^-–|]+)$/.exec(String(v.name ?? ''))?.[1]?.trim() ?? '')
     if (!isSizeToken(label) || sizes.some((s) => sameSize(s.label, label))) continue
     const offers = (Array.isArray(v.offers) ? v.offers[0] : v.offers) as Json | undefined
     sizes.push({ label: clean(label), available: !/OutOfStock|SoldOut/i.test(String(offers?.availability ?? '')) })
@@ -282,7 +283,8 @@ function numericSizeSpan(text: string): [number, number] | null {
   const v = (s: string) => (/^0+$/.test(s) ? 1 - s.length : Number(s))
   const a = v(m[1])
   const b = m[2] ? v(m[2]) : a
-  return a <= b && b <= 30 ? [a, b] : null
+  // numeric sizes go up to ~30 (womenswear) and waist sizes up to ~48 (Everlane: "31 - 33" → 31, 32, 33)
+  return a <= b && b <= 48 ? [a, b] : null
 }
 
 /** The page's numeric sizes that fall inside a numeric size cell. */

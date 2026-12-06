@@ -127,6 +127,13 @@ function productInseam(product: ProductInfo, size: string): number | null {
   return m ? Number(m[1]) : null
 }
 
+/** Waist in inches for waist-numbered sizes ("31", "31 in", "31x32"); null for alpha or small numeric sizes (0–20). */
+function waistSizeOf(label: string): number | null {
+  const m = /^(\d{2})(?:X\d{2})?$/.exec(normalizeSize(label))
+  const n = m ? Number(m[1]) : NaN
+  return n >= 23 && n <= 48 ? n : null
+}
+
 function chartRowFor(chart: SizeChart, size: string) {
   const key = Object.keys(chart.rows).find((k) => sameSize(k, size))
   return key ? chart.rows[key] : undefined
@@ -651,8 +658,11 @@ export function fitRanges(profile: Profile, product: ProductInfo): FitRanges {
     if (basis === 'chart' && chart) {
       for (const a of areas) {
         const m = measurements[a]
-        const range = chartRow?.[a]
+        let range = chartRow?.[a]
         if (m == null || !range) continue
+        // a waist size ("31", "31 in", "31x32") inside a wider chart band (Everlane: M = 31–33") is that waist
+        const w = a === 'waist' ? waistSizeOf(s.label) : null
+        if (w != null && range[1] - range[0] > 1 && w >= range[0] - 0.5 && w <= range[1] + 0.5) range = [w - 0.5, w + 0.5]
         room[a] = r2(bodyRoom(m, range) + reviewShiftIn)
       }
     } else if (basis === 'usual-size') {

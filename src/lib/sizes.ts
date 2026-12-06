@@ -20,6 +20,7 @@ export function normalizeSize(label: string): string {
   let s = label.toUpperCase().replace(/\s+/g, ' ').trim()
   s = s.replace(/^(SIZE|US|UK|EU)\s*:?\s*/, '')
   s = s.replace(/\s*(REGULAR|PETITE|TALL|LONG|SHORT)$/, '')
+  s = s.replace(/^(\d{2}(?:\.5)?)\s*(?:IN|INCH|INCHES|")$/, '$1') // waist sizes written with a unit: "29 in", "29\""
   const wl = /^W?\s*(\d{2})\s*(?:[X×/]|\s)\s*L?\s*(\d{2})$/.exec(s)
   if (wl) return `${wl[1]}X${wl[2]}`
   for (const [re, rep] of WORDS) if (re.test(s)) return s.replace(re, rep)
@@ -31,7 +32,7 @@ export const SIZE_TOKEN_RE =
   /^(?:(?:US|UK|EU|SIZE)\s*)?(?:XXS|XS|S|M|L|XL|XXL|XXXL|[2-5]XL|[2-5]X|OS|ONE SIZE|(?:EXTRA |X-?)?(?:SMALL|MEDIUM|LARGE)|XX-?LARGE|\d{1,2}(?:\.5)?|W?\d{2}\s*[X×/]\s*L?\d{2}|\d{2}\s*(?:REGULAR|PETITE|TALL|SHORT|LONG))$/i
 
 export function isSizeToken(text: string): boolean {
-  const t = text.replace(/\s+/g, ' ').trim()
+  const t = text.replace(/\s+/g, ' ').trim().replace(/^(\d{2}(?:\.5)?)\s*(?:in|inch|inches|")$/i, '$1')
   // "03", "07"… are colour codes (Uniqlo); only "00" is a real size with a leading zero
   if (/^0[1-9]$/.test(t)) return false
   return t.length > 0 && t.length <= 16 && SIZE_TOKEN_RE.test(t)
