@@ -543,6 +543,8 @@ export interface FitRange {
   label: string
   empty: boolean
   caveat?: string
+  /** why no size gives this fit (only when empty) */
+  whyEmpty?: string
   /** representative size shown in the image (null = illustration at the target room) */
   rep: string | null
   repRoom: Partial<Record<Area, number>>
@@ -702,6 +704,33 @@ export function fitRanges(profile: Profile, product: ProductInfo): FitRanges {
     }
   }
 
+  /** Why no size lands in a Slim / Oversized range, in words (null when there is no simple reason). */
+  const whyEmpty = (fit: FitKey): string | undefined => {
+    if (basis === 'none' || fit === 'regular') return undefined
+    const up = fit === 'oversized'
+    const sign = (n: number) => `${n > 0 ? '+' : ''}${n} in`
+    const waistNote = up ? 'waist too loose to stay up' : 'waist too small to close'
+    const waistRow = rows.find((r) => r.note === waistNote)
+    if (waistRow && !rows.some((r) => r.fit === fit))
+      return up
+        ? `Sizing up doesn’t work for these: ${waistRow.size} is already ${sign(waistRow.room.waist!)} at the waist, too loose to stay up. For a relaxed look, choose a relaxed or wide-leg cut in your regular size.`
+        : `Sizing down doesn’t work for these: ${waistRow.size} is ${sign(waistRow.room.waist!)} at the waist, too small to close.`
+    const decided = rows.filter((r) => r.deciding != null)
+    if (!decided.length) return undefined
+    const edge = up
+      ? decided.reduce((b, r) => (r.deciding! > b.deciding! ? r : b))
+      : decided.reduce((b, r) => (r.deciding! < b.deciding! ? r : b))
+    const [lo, hi] = bands[fit]
+    if (up && edge.deciding! <= lo) return `Even the largest size (${edge.size}) is only ${sign(edge.deciding!)} roomier than you — not enough for an oversized fit (more than +${lo} in).`
+    if (!up && edge.deciding! >= hi) return `Even the smallest size (${edge.size}) isn’t snug on you (${sign(edge.deciding!)}).`
+    const jump = rows.find((r) => r.note === (up ? 'too big' : 'too small'))
+    if (jump) {
+      const limit = up ? hi : lo
+      return `The sizes jump past it: ${jump.size} is already ${sign(jump.deciding!)} (${up ? 'oversized stops at' : 'slim stops at'} ${sign(limit)}).`
+    }
+    return undefined
+  }
+
   const make = (fit: FitKey): FitRange => {
     const inFit = rows.filter((r) => r.fit === fit)
     const sizes = inFit.map((r) => r.size)
@@ -715,6 +744,7 @@ export function fitRanges(profile: Profile, product: ProductInfo): FitRanges {
       label: rangeLabel(ranked, sizes),
       empty: !sizes.length,
       caveat: fit === 'regular' ? regularCaveat : undefined,
+      whyEmpty: sizes.length ? undefined : whyEmpty(fit),
       rep: rep?.size ?? null,
       repRoom: rep ? rep.room : synthetic,
     }

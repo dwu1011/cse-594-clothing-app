@@ -5,7 +5,20 @@ import { areaName } from '../lib/fit'
 
 export const NAVY = '#27496d'
 
-export function Header({ step, onMyData, onClose }: { step: 1 | 2; onMyData: () => void; onClose: () => void }) {
+export function Header({
+  step,
+  canFit,
+  onStep,
+  onMyData,
+  onClose,
+}: {
+  step: 1 | 2
+  /** "Your fit" can only be opened once there is a profile */
+  canFit: boolean
+  onStep: (n: 1 | 2) => void
+  onMyData: () => void
+  onClose: () => void
+}) {
   const steps = ['About you', 'Your fit']
   return (
     <div className="bg-slate-50 border-b border-slate-200 px-4 pt-3 pb-3 sticky top-0 z-20">
@@ -18,27 +31,40 @@ export function Header({ step, onMyData, onClose }: { step: 1 | 2; onMyData: () 
           <button onClick={onClose} aria-label="Close Spotlight" className="text-slate-500 hover:text-slate-800 text-lg leading-none">✕</button>
         </div>
       </div>
-      <ol className="flex items-center gap-1.5 mt-2.5 text-[12px]">
+      <nav role="tablist" aria-label="Steps" className="grid grid-cols-2 gap-1.5 mt-2.5">
         {steps.map((label, i) => {
           const n = (i + 1) as 1 | 2
-          const done = n < step
           const active = n === step
+          const disabled = n === 2 && !canFit
           return (
-            <li key={label} className="flex items-center gap-1.5">
-              {i > 0 && <span className="w-4 h-px bg-slate-300" />}
+            <button
+              key={label}
+              role="tab"
+              aria-selected={active}
+              disabled={disabled}
+              onClick={() => !active && onStep(n)}
+              title={disabled ? 'Fill in About you first' : undefined}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[13px] border-2 transition ${
+                active
+                  ? 'text-white font-semibold shadow'
+                  : disabled
+                    ? 'bg-white border-slate-200 text-slate-400 cursor-not-allowed'
+                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:bg-slate-50 cursor-pointer'
+              }`}
+              style={active ? { background: NAVY, borderColor: NAVY } : undefined}
+            >
               <span
                 className={`w-[18px] h-[18px] rounded-full flex items-center justify-center text-[10px] font-semibold ${
-                  done ? 'bg-emerald-700 text-white' : active ? 'text-white' : 'border border-slate-300 text-slate-500'
+                  active ? 'bg-white/20 text-white' : 'border border-current'
                 }`}
-                style={active ? { background: NAVY } : undefined}
               >
-                {done ? '✓' : n}
+                {n}
               </span>
-              <span className={done ? 'text-emerald-800' : active ? 'font-semibold text-slate-800' : 'text-slate-500'}>{label}</span>
-            </li>
+              {label}
+            </button>
           )
         })}
-      </ol>
+      </nav>
     </div>
   )
 }

@@ -102,7 +102,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-white text-slate-800 text-[14px]">
-      <Header step={step} onMyData={() => setSheet('mydata')} onClose={() => window.close()} />
+      <Header
+        step={step}
+        canFit={!!profile}
+        onStep={(n) => setScreen(n === 2 ? 'hub' : profile ? 'about' : 'photo-guide')}
+        onMyData={() => setSheet('mydata')}
+        onClose={() => window.close()}
+      />
       <main className="px-4 py-4 space-y-4">
         {screen === 'loading' && (
           <div className="flex justify-center py-16">
@@ -585,7 +591,8 @@ function Hub({
         </Banner>
       )}
 
-      <div role="tablist" aria-label="Fit" className="grid grid-cols-3 gap-1 bg-slate-100 rounded-xl p-1">
+      <p className="text-[12px] text-slate-500 -mb-2">Tap a fit to see it on you</p>
+      <div role="tablist" aria-label="Fit" className="grid grid-cols-3 gap-1.5">
         {FIT_KEYS.map((k) => {
           const active = k === fit
           return (
@@ -594,10 +601,13 @@ function Hub({
               role="tab"
               aria-selected={active}
               onClick={() => onFit(k)}
-              className={`rounded-lg py-2 px-1 text-center transition ${active ? 'bg-white shadow font-semibold' : 'text-slate-600 hover:bg-white/60'}`}
+              className={`rounded-lg py-2 px-1 text-center border-2 cursor-pointer transition ${
+                active ? 'text-white font-semibold shadow' : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:bg-slate-50'
+              }`}
+              style={active ? { background: NAVY, borderColor: NAVY } : undefined}
             >
               <span className="block text-[14px]">{FIT_LABEL[k]}</span>
-              <span className="block text-[11px] text-slate-500">{none ? '—' : ranges[k].label ? `Size ${ranges[k].label}` : 'No size'}</span>
+              <span className={`block text-[11px] ${active ? 'text-white/80' : 'text-slate-500'}`}>{none ? '—' : ranges[k].label ? `Size ${ranges[k].label}` : 'No size'}</span>
             </button>
           )
         })}
@@ -611,12 +621,14 @@ function Hub({
           </p>
         )}
         <div>
-          <p className="text-[12px] text-slate-500">Recommended sizes for a {FIT_LABEL[fit].toLowerCase()} fit</p>
+          <p className="text-[12px] text-slate-500">Recommended sizes for {fit === 'oversized' ? 'an' : 'a'} {FIT_LABEL[fit].toLowerCase()} fit</p>
           <p className="text-[26px] font-semibold leading-tight" style={{ color: NAVY }}>
             {none ? '—' : r.label || 'No size'}
           </p>
           {!none && r.empty && (
-            <p className="text-[12px] text-slate-600 mt-1">No size of this product gives a {FIT_LABEL[fit].toLowerCase()} fit on you.</p>
+            <p className="text-[12px] text-slate-600 mt-1">
+              {r.whyEmpty ?? `No size of this product gives ${fit === 'oversized' ? 'an' : 'a'} ${FIT_LABEL[fit].toLowerCase()} fit on you.`}
+            </p>
           )}
           {r.caveat && <p className="text-[12px] text-amber-700 mt-1">{r.caveat}</p>}
           {soldOut.length > 0 && <p className="text-[12px] text-red-600 mt-1">Sold out on this page: {soldOut.join(', ')}</p>}
