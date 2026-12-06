@@ -158,6 +158,8 @@ export async function runNanoBanana(input: NanoBananaInput): Promise<string> {
 
 function friendlyError(status: number, msg: string, model: string): string {
   if (status === 400 && /api key/i.test(msg)) return 'Your Gemini API key is not valid. Check it in Spotlight Settings.'
+  if (status === 402)
+    return 'Your Gemini API credit is used up. Add prepaid credit (or enable billing) for this key’s project at ai.studio/projects, then try again.'
   if (status === 403) return `Gemini refused the request (403): ${msg || 'check that your API key has the Gemini API enabled.'}`
   if (status === 404) return `The model “${model}” isn’t available to your key. Pick another model in Spotlight Settings.`
   if (status === 429) return 'Gemini rate limit or quota reached. Wait a minute, or check billing for your API key.'
