@@ -15,7 +15,7 @@
     "<all_urls>"
   ],
   "action": {
-    "default_title": "Spotlight"
+    "default_title": "Try on with Spotlight"
   },
   "background": {
     "service_worker": "src/background.ts",

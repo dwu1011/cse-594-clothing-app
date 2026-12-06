@@ -444,20 +444,37 @@ function injectFloatingWidget(): void {
   const widget = document.createElement('button')
   widget.id = WIDGET_ID
   widget.type = 'button'
-  widget.title = 'Try this on with Spotlight'
-  widget.setAttribute('aria-label', 'Try this on with Spotlight')
+  widget.setAttribute('aria-label', 'Try on with Spotlight')
   widget.style.cssText = `
-    position: fixed; right: 16px; top: ${Math.round(window.innerHeight * 0.25)}px;
+    position: fixed; right: 8px; top: ${Math.round(window.innerHeight * 0.15)}px;
     width: 52px; height: 52px; border-radius: 50%; border: none; padding: 0;
     background: #27496d; box-shadow: 0 4px 14px rgba(0,0,0,0.22);
     z-index: 2147483647; cursor: pointer; display: flex; align-items: center; justify-content: center;
   `
   widget.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="white" aria-hidden="true">
     <path d="M12 2l1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9z"/></svg>`
+
+  // hover label to the left of the button (shows right away, unlike the browser's title tooltip)
+  const tip = document.createElement('span')
+  tip.textContent = 'Try on with Spotlight'
+  tip.style.cssText = `
+    position: absolute; right: 60px; top: 50%; transform: translateY(-50%);
+    white-space: nowrap; padding: 6px 10px; border-radius: 6px;
+    background: #1e293b; color: #fff; font: 600 13px/1.2 system-ui, -apple-system, sans-serif;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2); pointer-events: none;
+    opacity: 0; transition: opacity 0.12s;
+  `
+  widget.appendChild(tip)
+  widget.addEventListener('mouseenter', () => (tip.style.opacity = '1'))
+  widget.addEventListener('mouseleave', () => (tip.style.opacity = '0'))
+  widget.addEventListener('focus', () => (tip.style.opacity = '1'))
+  widget.addEventListener('blur', () => (tip.style.opacity = '0'))
+
   widget.addEventListener('click', () => {
     // Must be forwarded synchronously so the background keeps the user gesture for sidePanel.open
     chrome.runtime.sendMessage({ type: 'OPEN_PANEL' }).catch(() => {
-      widget.title = 'Click the Spotlight icon in the toolbar to open'
+      tip.textContent = 'Click the Spotlight icon in the toolbar to open'
+      tip.style.opacity = '1'
     })
   })
   document.body.appendChild(widget)
