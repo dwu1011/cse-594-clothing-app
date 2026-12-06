@@ -684,7 +684,7 @@ function Hub({
   const r = ranges[fit]
   const none = ranges.basis === 'none'
   const soldOut = r.sizes.filter((sz) => !ranges.rows.find((row) => row.size === sz)?.available)
-  const caption = `It shows a general ${FIT_LABEL[fit].toLowerCase()} look and isn’t based on ${product.site}’s size guide or your measurements, so the garment, its fit and even your body may not look exactly right. Use the recommended size below to choose your size.`
+  const caption = `The garment’s shape and size, and your body, might not look exactly right. The size recommendation below is based on your measurements and ${product.site}’s size guide.`
 
   return (
     <div className="space-y-4">
