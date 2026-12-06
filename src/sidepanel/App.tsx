@@ -591,8 +591,7 @@ function Hub({
         </Banner>
       )}
 
-      <p className="text-[12px] text-slate-500 -mb-2">Tap a fit to see it on you</p>
-      <div role="tablist" aria-label="Fit" className="grid grid-cols-3 gap-1.5">
+      <div role="tablist" aria-label="Fit" className="grid grid-cols-3 gap-1 bg-slate-100 rounded-xl p-1">
         {FIT_KEYS.map((k) => {
           const active = k === fit
           return (
@@ -601,13 +600,10 @@ function Hub({
               role="tab"
               aria-selected={active}
               onClick={() => onFit(k)}
-              className={`rounded-lg py-2 px-1 text-center border-2 cursor-pointer transition ${
-                active ? 'text-white font-semibold shadow' : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:bg-slate-50'
-              }`}
-              style={active ? { background: NAVY, borderColor: NAVY } : undefined}
+              className={`rounded-lg py-2 px-1 text-center transition ${active ? 'bg-white shadow font-semibold' : 'text-slate-600 hover:bg-white/60'}`}
             >
               <span className="block text-[14px]">{FIT_LABEL[k]}</span>
-              <span className={`block text-[11px] ${active ? 'text-white/80' : 'text-slate-500'}`}>{none ? '—' : ranges[k].label ? `Size ${ranges[k].label}` : 'No size'}</span>
+              <span className="block text-[11px] text-slate-500">{none ? '—' : ranges[k].label ? `Size ${ranges[k].label}` : 'No size'}</span>
             </button>
           )
         })}
