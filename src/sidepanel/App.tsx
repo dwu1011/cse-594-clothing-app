@@ -94,20 +94,22 @@ export default function App() {
   const setFit = (f: FitKey) => product && setFitChoice({ url: product.url, fit: f })
 
   // always try on the garment-only product photo (not the on-model shot)
+  // keyed by the page AND its photo list: a late re-scrape with new photos must not reuse the old pick
   const [garmentPick, setGarmentPick] = useState<{ page: string; url: string; modelPhoto: boolean } | null>(null)
+  const photosKey = product ? `${product.url}|${product.images.join('|')}` : null
   useEffect(() => {
     if (!product || !product.images.length) return
     let live = true
     pickGarmentImage(product.url, product.images).then((r) => {
       console.info('[Spotlight] garment photo', r)
-      if (live) setGarmentPick({ page: product.url, url: r.url, modelPhoto: r.modelPhoto })
+      if (live) setGarmentPick({ page: `${product.url}|${product.images.join('|')}`, url: r.url, modelPhoto: r.modelPhoto })
     })
     return () => {
       live = false
     }
   }, [product])
-  const garmentUrl = product && garmentPick?.page === product.url ? garmentPick.url : null
-  const usingModelPhoto = !!product && garmentPick?.page === product.url && garmentPick.modelPhoto
+  const garmentUrl = photosKey && garmentPick?.page === photosKey ? garmentPick.url : null
+  const usingModelPhoto = !!photosKey && garmentPick?.page === photosKey && garmentPick.modelPhoto
 
   // ── one try-on image per fit; only the active tab renders ──
   const tryon = useTryon(product, profile, garmentUrl, token, model)

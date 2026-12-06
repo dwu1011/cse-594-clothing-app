@@ -25,9 +25,22 @@ async function ask<T>(tabId: number, msg: unknown): Promise<T> {
   }
 }
 
+/** What the panel shows from a scrape: if this changes, the page finished updating after we read it. */
+function signature(p: ProductInfo): string {
+  return JSON.stringify([p.title, p.category, p.imageUrl, p.images.slice(0, 6), p.sizes.map((s) => `${s.label}${s.available ? '' : 'x'}`), !!p.sizeChart])
+}
+
+/** Re-reads the page a few times after a scrape: shops often swap in the new product's photos and sizes late. */
+const RECHECK_MS = [1500, 3500, 7000]
+
 export function useProduct() {
   const [state, setState] = useState<ProductState>({ status: 'loading' })
   const lastUrl = useRef<string | null>(null)
+  /** signature of the product shown for the previous URL, to spot a scrape that still reads the old page */
+  const prevSig = useRef<string | null>(null)
+  const shownSig = useRef<string | null>(null)
+  /** bumps on every navigation so stale rechecks stop */
+  const gen = useRef(0)
 
   const refresh = useCallback(async (force = false) => {
     const tab = await activeTab()
@@ -37,26 +50,56 @@ export function useProduct() {
       return
     }
     if (!force && tab.url === lastUrl.current) return
-    lastUrl.current = tab.url
+    const url = tab.url
+    const tabId = tab.id
+    const navigated = url !== lastUrl.current
+    if (navigated) prevSig.current = shownSig.current
+    lastUrl.current = url
+    const myGen = ++gen.current
+    const current = () => gen.current === myGen && lastUrl.current === url
     setState({ status: 'loading' })
-    // product pages often finish rendering sizes/reviews late: try twice
-    for (let attempt = 0; attempt < 2; attempt++) {
+
+    // product pages often finish rendering late, and single-page shops keep the old product on screen for a moment:
+    // retry while the page isn't a product yet or still shows the previous product
+    let product: ProductInfo | null = null
+    for (let attempt = 0; attempt < 4 && current(); attempt++) {
       try {
-        const product = await ask<ProductInfo>(tab.id, { type: 'SCRAPE_PRODUCT' })
-        if (!product?.isProductPage) {
-          if (attempt === 0) {
-            await new Promise((r) => setTimeout(r, 1500))
-            continue
-          }
-          setState({ status: 'unsupported', reason: 'This doesn’t look like a clothing product page. Open a product to try it on.' })
-          return
+        const p = await ask<ProductInfo>(tabId, { type: 'SCRAPE_PRODUCT' })
+        const stale = navigated && p?.isProductPage && prevSig.current != null && signature(p) === prevSig.current
+        if (p?.isProductPage && !stale) {
+          product = p
+          break
         }
-        if (lastUrl.current !== tab.url) return // tab changed meanwhile
-        setState({ status: 'ready', tabId: tab.id, product })
-        return
+        if (attempt === 3 && p?.isProductPage) product = p // it really is the same product (e.g. only the URL changed)
       } catch (err) {
         console.error('[Spotlight] scrape failed', err)
-        if (attempt === 1) setState({ status: 'unsupported', reason: 'Spotlight can’t read this page. Try reloading it.' })
+        if (attempt === 3 && current()) setState({ status: 'unsupported', reason: 'Spotlight can’t read this page. Try reloading it.' })
+      }
+      if (!product) await new Promise((r) => setTimeout(r, 1200))
+    }
+    if (!current()) return
+    if (!product) {
+      setState((s) => (s.status === 'loading' ? { status: 'unsupported', reason: 'This doesn’t look like a clothing product page. Open a product to try it on.' } : s))
+      return
+    }
+    shownSig.current = signature(product)
+    setState({ status: 'ready', tabId, product })
+
+    // quietly re-read a few times; update only if the page changed (new photos, sizes or title loaded late)
+    for (const ms of RECHECK_MS) {
+      await new Promise((r) => setTimeout(r, ms))
+      if (!current()) return
+      try {
+        const p = await ask<ProductInfo>(tabId, { type: 'SCRAPE_PRODUCT' })
+        if (!current() || !p?.isProductPage) continue
+        const sig = signature(p)
+        if (sig !== shownSig.current) {
+          console.info('[Spotlight] page changed after scrape, updating product')
+          shownSig.current = sig
+          setState({ status: 'ready', tabId, product: p })
+        }
+      } catch {
+        // page navigating away; the next refresh handles it
       }
     }
   }, [])
