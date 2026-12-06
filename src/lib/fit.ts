@@ -779,6 +779,34 @@ export function fitRanges(profile: Profile, product: ProductInfo): FitRanges {
   }
 }
 
+/**
+ * Why there is no size range (ranges.basis === 'none'), in words, and whether adding details in About you can fix it.
+ * Names only what this product can use: measurements its size guide lists, or the usual size that is compared.
+ */
+export function missingSizeInfo(profile: Profile, product: ProductInfo, ranges: FitRanges): { text: string; canAdd: boolean } {
+  const kind = product.category === 'tops' || product.category === 'one-pieces' ? 'top' : 'bottom'
+  if (!product.sizes.length) return { text: 'This page doesn’t list sizes, so Spotlight can’t recommend one.', canAdd: false }
+  if (!ranges.rows.length)
+    return { text: `Spotlight couldn’t read this product’s sizes (${product.sizes.slice(0, 4).map((s) => s.label).join(', ')}), so it can’t recommend one.`, canAdd: false }
+
+  const chart = product.sizeChart?.kind === 'body' ? product.sizeChart : undefined
+  const chartAreas = chart ? ranges.areas.filter((a) => Object.values(chart.rows).some((r) => r[a])) : []
+  const names = (as: Area[]) => as.map(areaName).map((n) => n.toLowerCase()).join(' or ')
+  const usualGiven = kind === 'top' ? profile.usualSize.tops : (profile.usualSize.bottoms ?? profile.usualSize.tops)
+  const sizes = ranges.rows.map((r) => r.size)
+  const sizeList = sizes.length > 4 ? `${sizes[0]}–${sizes[sizes.length - 1]}` : sizes.join(', ')
+
+  if (usualGiven) {
+    // you gave a usual size, but it isn't one of this product's sizes
+    return chartAreas.length
+      ? { text: `Your usual size (${usualGiven}) doesn’t match this product’s sizes (${sizeList}). Add your ${names(chartAreas)} measurement instead.`, canAdd: true }
+      : { text: `Your usual size (${usualGiven}) doesn’t match this product’s sizes (${sizeList}). Add your usual ${kind} size in the same format.`, canAdd: true }
+  }
+  return chartAreas.length
+    ? { text: `Add your ${names(chartAreas)} measurement or your usual ${kind} size to get a size range for each fit.`, canAdd: true }
+    : { text: `This page has no size guide, so add your usual ${kind} size (like ${sizes[0]}) to get a size range for each fit.`, canAdd: true }
+}
+
 /** Rooms → gaps for the image renderers. */
 export function roomToGaps(room: Partial<Record<Area, number>>): FitGap[] {
   return (Object.entries(room) as [Area, number][]).map(([area, inches]) => ({ area, inches, source: 'chart' as const }))

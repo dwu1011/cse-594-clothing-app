@@ -1,7 +1,7 @@
 // Spotlight side panel — three-fit flow (docs/three-fits.md):
 // 1 About you (photo guide → camera → measurements)  2 Your fit (Slim / Regular / Oversized, with size ranges)
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { EMPTY_PROFILE, FIT_FOR_PREF, FIT_KEYS, FIT_LABEL, areaName, type FitKey, type FitRanges, type Profile } from '../lib/fit'
+import { EMPTY_PROFILE, FIT_FOR_PREF, FIT_KEYS, FIT_LABEL, areaName, missingSizeInfo, type FitKey, type FitRanges, type Profile } from '../lib/fit'
 import { deleteAllData, getGeminiSettings, loadProfile, saveProfile, setSaveEnabled } from '../lib/profile'
 import { blobToDataUrl, normalizeImage } from '../lib/tryon'
 import { ALPHA_SIZES, NUMERIC_SIZES, WAIST_SIZES } from '../lib/sizes'
@@ -709,6 +709,7 @@ function Hub({
 }) {
   const r = ranges[fit]
   const none = ranges.basis === 'none'
+  const missing = missingSizeInfo(profile, product, ranges)
   const soldOut = r.sizes.filter((sz) => !ranges.rows.find((row) => row.size === sz)?.available)
   const caption = `The garment’s shape and size might not look exactly right.${profile.photo ? ' Your body may also be changed, for example made slimmer, taller or a different shape than in your photo.' : ''} The size recommendation below is based on your measurements and ${product.site}’s size guide.`
 
@@ -730,8 +731,8 @@ function Hub({
       </div>
 
       {none && (
-        <Banner tone="amber" action={<LinkButton onClick={onEdit}>Add</LinkButton>}>
-          Add your usual size or measurements to get a size range for each fit.
+        <Banner tone="amber" action={missing.canAdd ? <LinkButton onClick={onEdit}>Add</LinkButton> : undefined}>
+          {missing.text}
         </Banner>
       )}
 
