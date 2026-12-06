@@ -44,7 +44,7 @@ export function Header({
               disabled={disabled}
               onClick={() => !active && onStep(n)}
               title={disabled ? 'Fill in About you first' : undefined}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[13px] border-2 transition ${
+              className={`flex items-center justify-center rounded-lg py-1.5 text-[13px] border-2 transition ${
                 active
                   ? 'text-white font-semibold shadow'
                   : disabled
@@ -53,13 +53,6 @@ export function Header({
               }`}
               style={active ? { background: NAVY, borderColor: NAVY } : undefined}
             >
-              <span
-                className={`w-[18px] h-[18px] rounded-full flex items-center justify-center text-[10px] font-semibold ${
-                  active ? 'bg-white/20 text-white' : 'border border-current'
-                }`}
-              >
-                {n}
-              </span>
               {label}
             </button>
           )

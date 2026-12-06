@@ -100,12 +100,23 @@ export default function App() {
 
   const step: 1 | 2 = screen === 'hub' ? 2 : 1
 
+  /** unsaved edits on the About you screen, so switching to "Your fit" with the header tab keeps them */
+  const aboutDraft = useRef<Profile | null>(null)
+  const saveAbout = (p: Profile) => {
+    updateProfile({ ...p, photo: profile?.photo, photoSource: profile?.photoSource })
+    aboutDraft.current = null
+    setFitChoice(null)
+  }
+
   return (
     <div className="min-h-screen bg-white text-slate-800 text-[14px]">
       <Header
         step={step}
         canFit={!!profile}
-        onStep={(n) => setScreen(n === 2 ? 'hub' : profile ? 'about' : 'photo-guide')}
+        onStep={(n) => {
+          if (n === 2 && screen === 'about' && aboutDraft.current) saveAbout(aboutDraft.current)
+          setScreen(n === 2 ? 'hub' : profile ? 'about' : 'photo-guide')
+        }}
         onMyData={() => setSheet('mydata')}
         onClose={() => window.close()}
       />
@@ -129,9 +140,9 @@ export default function App() {
             onRetake={() => setScreen('camera')}
             onUpload={async (f) => onPhoto(await fileToPhoto(f), 'upload', null)}
             onRemovePhoto={() => profile && updateProfile({ ...profile, photo: undefined, photoSource: undefined })}
+            onDraft={(p) => (aboutDraft.current = p)}
             onContinue={(p) => {
-              updateProfile(p)
-              setFitChoice(null)
+              saveAbout(p)
               setScreen('hub')
             }}
           />
@@ -320,6 +331,7 @@ function AboutYou({
   onRetake,
   onUpload,
   onRemovePhoto,
+  onDraft,
   onContinue,
 }: {
   profile: Profile
@@ -328,9 +340,11 @@ function AboutYou({
   onRetake: () => void
   onUpload: (f: File) => void
   onRemovePhoto: () => void
+  onDraft: (p: Profile) => void
   onContinue: (p: Profile) => void
 }) {
   const [draft, setDraft] = useState<Profile>(profile)
+  useEffect(() => onDraft(draft), [draft, onDraft])
   const [metric, setMetric] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
