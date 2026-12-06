@@ -70,9 +70,10 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
     (fit: FitKey) => {
       if (!key || !ranges || !profile) return null
       // images are general looks: they depend on the photo, the product photo, the fit and the model
-      return { id: `${key}|${fit}|${modelId}`, range: ranges[fit] }
+      // the garment type is part of the prompt (and the user may choose it when the page doesn't say)
+      return { id: `${key}|${fit}|${modelId}|${product?.category}`, range: ranges[fit] }
     },
-    [key, ranges, profile, modelId],
+    [key, ranges, profile, modelId, product?.category],
   )
 
   const ensureFit = useCallback(
@@ -87,7 +88,7 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
       if (product.category === 'unknown') {
         setJob(id, {
           status: 'skipped',
-          message: 'Spotlight couldn’t tell whether this is a top, bottoms or a dress, so it didn’t make a try-on image rather than guess.',
+          message: 'Spotlight couldn’t tell whether this is a top, bottoms or a dress.',
         })
         return
       }

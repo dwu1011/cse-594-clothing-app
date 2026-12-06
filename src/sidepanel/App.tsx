@@ -1,6 +1,6 @@
 // Spotlight side panel — three-fit flow (docs/three-fits.md):
 // 1 About you (photo guide → camera → measurements)  2 Your fit (Slim / Regular / Oversized, with size ranges)
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EMPTY_PROFILE, FIT_FOR_PREF, FIT_KEYS, FIT_LABEL, areaName, type FitKey, type FitRanges, type Profile } from '../lib/fit'
 import { deleteAllData, getGeminiSettings, loadProfile, saveProfile, setSaveEnabled } from '../lib/profile'
 import { blobToDataUrl, normalizeImage } from '../lib/tryon'
@@ -11,6 +11,13 @@ import { useProduct } from './useProduct'
 import { useTryon, type Job } from './useTryon'
 import { pickGarmentImage } from '../lib/garmentPick'
 import { Banner, BodyOutline, Chip, Header, LinkButton, NAVY, Primary, Secondary, Sheet, Spinner } from './ui'
+
+const CATEGORY_PICKS_KEY = 'categoryPicks'
+const CATEGORY_CHOICES: [Category, string][] = [
+  ['tops', 'Top'],
+  ['bottoms', 'Bottoms'],
+  ['one-pieces', 'Dress / one-piece'],
+]
 
 type Screen = 'loading' | 'photo-guide' | 'camera' | 'about' | 'hub'
 type SheetState = null | 'mydata' | 'viewphoto' | 'confirm-delete'
@@ -25,7 +32,24 @@ async function fileToPhoto(file: Blob): Promise<string> {
 
 export default function App() {
   const { state: productState, refresh } = useProduct()
-  const product = productState.status === 'ready' ? productState.product : null
+  const scraped = productState.status === 'ready' ? productState.product : null
+
+  // garment type the user chose for pages where it couldn't be detected (url → category), kept for this browser session
+  const [categoryPicks, setCategoryPicks] = useState<Record<string, Category>>({})
+  useEffect(() => {
+    chrome.storage.session.get(CATEGORY_PICKS_KEY).then((r) => setCategoryPicks((r[CATEGORY_PICKS_KEY] as Record<string, Category>) ?? {}))
+  }, [])
+  const pickCategory = useCallback((url: string, category: Category | null) => {
+    setCategoryPicks((prev) => {
+      const next = { ...prev }
+      if (category) next[url] = category
+      else delete next[url]
+      chrome.storage.session.set({ [CATEGORY_PICKS_KEY]: next })
+      return next
+    })
+  }, [])
+  const picked = scraped && scraped.category === 'unknown' ? categoryPicks[scraped.url] : undefined
+  const product = useMemo(() => (scraped && picked ? { ...scraped, category: picked } : scraped), [scraped, picked])
 
   const [profile, setProfile] = useState<Profile | null>(null)
   const [saveEnabled, setSaveEnabledState] = useState(false)
@@ -69,20 +93,20 @@ export default function App() {
   const setFit = (f: FitKey) => product && setFitChoice({ url: product.url, fit: f })
 
   // always try on the garment-only product photo (not the on-model shot)
-  const [picked, setPicked] = useState<{ page: string; url: string; modelPhoto: boolean } | null>(null)
+  const [garmentPick, setGarmentPick] = useState<{ page: string; url: string; modelPhoto: boolean } | null>(null)
   useEffect(() => {
     if (!product || !product.images.length) return
     let live = true
     pickGarmentImage(product.url, product.images).then((r) => {
       console.info('[Spotlight] garment photo', r)
-      if (live) setPicked({ page: product.url, url: r.url, modelPhoto: r.modelPhoto })
+      if (live) setGarmentPick({ page: product.url, url: r.url, modelPhoto: r.modelPhoto })
     })
     return () => {
       live = false
     }
   }, [product])
-  const garmentUrl = product && picked?.page === product.url ? picked.url : null
-  const usingModelPhoto = !!product && picked?.page === product.url && picked.modelPhoto
+  const garmentUrl = product && garmentPick?.page === product.url ? garmentPick.url : null
+  const usingModelPhoto = !!product && garmentPick?.page === product.url && garmentPick.modelPhoto
 
   // ── one try-on image per fit; only the active tab renders ──
   const tryon = useTryon(product, profile, garmentUrl, token, model)
@@ -160,6 +184,8 @@ export default function App() {
             job={tryon.jobForFit(fit)}
             token={token}
             usingModelPhoto={usingModelPhoto}
+            categoryPicked={!!picked}
+            onPickCategory={(c) => pickCategory(product.url, c)}
             onRetry={() => ensureFit(fit, true)}
             onAddPhoto={() => setScreen('photo-guide')}
             onEdit={() => setScreen('about')}
@@ -505,6 +531,7 @@ function PreviewBox({
   caption,
   onRetry,
   onAddPhoto,
+  onPickCategory,
 }: {
   job: Job | undefined
   token: string
@@ -512,6 +539,7 @@ function PreviewBox({
   caption: string
   onRetry: () => void
   onAddPhoto: () => void
+  onPickCategory: (c: Category) => void
 }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -541,9 +569,17 @@ function PreviewBox({
     body = <img src={current.image} alt="AI try-on preview" className="max-h-[52vh] w-auto rounded-lg" />
   } else if (current?.status === 'skipped') {
     body = (
-      <div className="text-center px-4 space-y-2">
-        <BodyOutline className="h-24 mx-auto text-slate-300" />
-        <p className="text-[13px] text-slate-600">{current.message}</p>
+      <div className="text-center px-4 space-y-3">
+        <BodyOutline className="h-20 mx-auto text-slate-300" />
+        <p className="text-[14px] font-semibold text-slate-800">What kind of garment is this?</p>
+        <p className="text-[12px] text-slate-600">Spotlight couldn’t tell from the page. Pick one and it will make the try-on.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {CATEGORY_CHOICES.map(([c, label]) => (
+            <Chip key={c} onClick={() => onPickCategory(c)}>
+              {label}
+            </Chip>
+          ))}
+        </div>
       </div>
     )
   } else if (current?.status === 'error') {
@@ -580,6 +616,8 @@ function Hub({
   job,
   token,
   usingModelPhoto,
+  categoryPicked,
+  onPickCategory,
   onRetry,
   onAddPhoto,
   onEdit,
@@ -592,6 +630,9 @@ function Hub({
   job: Job | undefined
   token: string
   usingModelPhoto: boolean
+  /** the garment type was chosen by the user (the page didn't say) */
+  categoryPicked: boolean
+  onPickCategory: (c: Category | null) => void
   onRetry: () => void
   onAddPhoto: () => void
   onEdit: () => void
@@ -607,6 +648,14 @@ function Hub({
         <p className="text-[12px] text-slate-500 truncate" title={product.title}>
           {product.site} · {product.title}
         </p>
+        {categoryPicked && (
+          <p className="text-[12px] text-slate-500 mt-0.5">
+            You said this is {CATEGORY_CHOICES.find(([c]) => c === product.category)?.[1].toLowerCase() ?? product.category} ·{' '}
+            <button onClick={() => onPickCategory(null)} className="font-semibold hover:underline" style={{ color: NAVY }}>
+              Change
+            </button>
+          </p>
+        )}
         <h1 className="text-[22px] font-semibold mt-0.5">How do you want it to fit?</h1>
       </div>
 
@@ -635,7 +684,7 @@ function Hub({
       </div>
 
       <div className="border border-slate-200 rounded-xl p-3 space-y-3">
-        <PreviewBox job={job} token={token} hasPhoto={!!profile.photo} caption={caption} onRetry={onRetry} onAddPhoto={onAddPhoto} />
+        <PreviewBox job={job} token={token} hasPhoto={!!profile.photo} caption={caption} onRetry={onRetry} onAddPhoto={onAddPhoto} onPickCategory={onPickCategory} />
         {usingModelPhoto && (
           <p className="text-[12px] text-slate-500">
             This page has no photo of just the clothing, so the try-on uses the photo of the model — it may copy how the model wears it.
