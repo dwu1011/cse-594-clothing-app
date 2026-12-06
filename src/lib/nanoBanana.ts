@@ -165,3 +165,45 @@ function friendlyError(status: number, msg: string, model: string): string {
   if (status === 429) return 'Gemini rate limit or quota reached. Wait a minute, or check billing for your API key.'
   return `Gemini error ${status}${msg ? `: ${msg}` : ''}`
 }
+
+// ─── "Something look wrong?" feedback ────────────────────────────────────────
+
+export type Issue = 'colour' | 'details' | 'length' | 'fit' | 'old-clothes' | 'body'
+
+export interface Feedback {
+  issues: Issue[]
+  /** what the user typed (optional) */
+  note: string
+}
+
+export function issueLabel(issue: Issue, fit: FitKey): string {
+  const labels: Record<Issue, string> = {
+    colour: 'Wrong colour',
+    details: 'Missing details',
+    length: 'Wrong length',
+    fit: `Doesn’t look ${fit}`,
+    'old-clothes': 'Old clothes still showing',
+    body: 'My face or body changed',
+  }
+  return labels[issue]
+}
+export const ISSUES: Issue[] = ['colour', 'details', 'length', 'fit', 'old-clothes', 'body']
+
+/** Adds what went wrong last time to the prompt. */
+export function withFeedback(prompt: string, category: Category, fit: FitKey, fb: Feedback | undefined): string {
+  if (!fb || (!fb.issues.length && !fb.note.trim())) return prompt
+  const k = kindOf(category)
+  const what = k === 'top' ? 'top' : k === 'bottom' ? 'bottoms' : 'dress or one-piece'
+  const fixes: Record<Issue, string> = {
+    colour: 'Match the garment’s colour and shade exactly to the second image.',
+    details: 'Include every design detail of the garment from the second image: ruffles, layers, tiers, pleats, pockets, buttons, prints and trims.',
+    length: 'Keep the garment’s own length exactly as shown in the second image.',
+    fit: `Make the ${fit} fit clearly visible, exactly as described above.`,
+    'old-clothes': `Fully replace the person’s current ${what}: no part of it may remain visible.`,
+    body: 'Do not change the person’s face, body shape, proportions or pose at all.',
+  }
+  const lines = fb.issues.map((i) => fixes[i])
+  const note = fb.note.trim().slice(0, 300)
+  if (note) lines.push(`The user also said: "${note}"`)
+  return `${prompt} A previous attempt had problems. Fix them in this image: ${lines.join(' ')}`
+}

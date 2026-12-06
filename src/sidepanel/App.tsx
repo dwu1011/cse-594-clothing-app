@@ -9,6 +9,7 @@ import type { Area, Category, PreferredFit, ProductInfo } from '../lib/types'
 import { GuidedCamera, type CapturedPhoto } from './GuidedCamera'
 import { useProduct } from './useProduct'
 import { useTryon, type Job } from './useTryon'
+import { ISSUES, issueLabel, type Feedback, type Issue } from '../lib/nanoBanana'
 import { pickGarmentImage } from '../lib/garmentPick'
 import { Banner, BodyOutline, Chip, Header, LinkButton, NAVY, Primary, Secondary, Sheet, Spinner } from './ui'
 
@@ -187,6 +188,7 @@ export default function App() {
             categoryPicked={!!picked}
             onPickCategory={(c) => pickCategory(product.url, c)}
             onRetry={() => ensureFit(fit, true)}
+            onRedo={(fb) => ensureFit(fit, true, fb)}
             onAddPhoto={() => setScreen('photo-guide')}
             onEdit={() => setScreen('about')}
           />
@@ -529,7 +531,9 @@ function PreviewBox({
   token,
   hasPhoto,
   caption,
+  fit,
   onRetry,
+  onRedo,
   onAddPhoto,
   onPickCategory,
 }: {
@@ -537,17 +541,20 @@ function PreviewBox({
   token: string
   hasPhoto: boolean
   caption: string
+  fit: FitKey
+  /** make a new image, telling the model what was wrong */
+  onRedo: (fb: Feedback) => void
   /** retry after an error, or make a new image */
   onRetry: () => void
   onAddPhoto: () => void
   onPickCategory: (c: Category) => void
 }) {
   // the "looks wrong" panel belongs to one image: a new image (or another fit tab) closes it
-  const [wrongFor, setWrongFor] = useState<{ job: Job; types: boolean } | null>(null)
-  const wrongOpen = !!job && wrongFor?.job === job
-  const typeOpen = wrongOpen && wrongFor.types
-  const setWrongOpen = (open: boolean) => setWrongFor(open && job ? { job, types: false } : null)
-  const toggleTypes = () => job && setWrongFor({ job, types: !typeOpen })
+  const [wrongFor, setWrongFor] = useState<{ job: Job; types: boolean; issues: Issue[]; note: string } | null>(null)
+  const wrong = job && wrongFor?.job === job ? wrongFor : null
+  const setWrongOpen = (open: boolean) => setWrongFor(open && job ? { job, types: false, issues: [], note: '' } : null)
+  const patchWrong = (p: Partial<NonNullable<typeof wrongFor>>) => wrong && setWrongFor({ ...wrong, ...p })
+  const toggleIssue = (i: Issue) => wrong && patchWrong({ issues: wrong.issues.includes(i) ? wrong.issues.filter((x) => x !== i) : [...wrong.issues, i] })
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (job?.status !== 'running') return
@@ -618,30 +625,50 @@ function PreviewBox({
       )}
       {done && (
         <div className="text-center">
-          {!wrongOpen ? (
+          {!wrong ? (
             <LinkButton onClick={() => setWrongOpen(true)}>Something look wrong?</LinkButton>
           ) : (
-            <div className="border border-slate-200 rounded-lg p-3 text-left space-y-2 text-[12px] text-slate-700">
+            <div className="border border-slate-200 rounded-lg p-3 text-left space-y-2.5 text-[12px] text-slate-700">
               <p className="font-semibold text-[13px] text-slate-800">What looks wrong?</p>
-              <p>
-                AI images can change the garment’s colour, length or details, miss parts like ruffles or pockets, or alter your body. Making a
-                new image often fixes it.
-              </p>
-              <div className="flex flex-col gap-1.5">
-                <Secondary onClick={onRetry}>Make a new image</Secondary>
-                <Secondary onClick={() => toggleTypes()}>It’s the wrong kind of garment</Secondary>
+              <p className="text-slate-500">Pick anything that applies. The new image will be told to fix it.</p>
+              <div className="flex flex-wrap gap-1.5">
+                {ISSUES.map((i) => (
+                  <Chip key={i} selected={wrong.issues.includes(i)} onClick={() => toggleIssue(i)}>
+                    {issueLabel(i, fit)}
+                  </Chip>
+                ))}
+                <Chip selected={wrong.types} onClick={() => patchWrong({ types: !wrong.types })}>
+                  Wrong kind of garment
+                </Chip>
               </div>
-              {typeOpen && (
-                <div className="flex flex-wrap justify-center gap-2 pt-1">
-                  {CATEGORY_CHOICES.map(([c, label]) => (
-                    <Chip key={c} onClick={() => onPickCategory(c)}>
-                      {label}
-                    </Chip>
-                  ))}
+              {wrong.types && (
+                <div className="bg-slate-50 rounded-lg p-2 space-y-1.5">
+                  <p className="text-slate-600">What is it? Choosing one makes a new image.</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CATEGORY_CHOICES.map(([c, label]) => (
+                      <Chip key={c} onClick={() => onPickCategory(c)}>
+                        {label}
+                      </Chip>
+                    ))}
+                  </div>
                 </div>
               )}
+              <label className="block">
+                <span className="text-slate-600">Anything else? (optional)</span>
+                <textarea
+                  value={wrong.note}
+                  onChange={(e) => patchWrong({ note: e.target.value })}
+                  maxLength={300}
+                  rows={2}
+                  placeholder="e.g. the skirt should have two layers of ruffles"
+                  className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-[13px] resize-none focus:outline-none focus:border-slate-500"
+                />
+              </label>
+              <Primary onClick={() => onRedo({ issues: wrong.issues, note: wrong.note })}>
+                {wrong.issues.length || wrong.note.trim() ? 'Make a new image with these fixes' : 'Make a new image'}
+              </Primary>
               <div className="text-center">
-                <LinkButton onClick={() => setWrongOpen(false)}>Close</LinkButton>
+                <LinkButton onClick={() => setWrongOpen(false)}>Cancel</LinkButton>
               </div>
             </div>
           )}
@@ -663,6 +690,7 @@ function Hub({
   categoryPicked,
   onPickCategory,
   onRetry,
+  onRedo,
   onAddPhoto,
   onEdit,
 }: {
@@ -678,6 +706,7 @@ function Hub({
   categoryPicked: boolean
   onPickCategory: (c: Category | null) => void
   onRetry: () => void
+  onRedo: (fb: Feedback) => void
   onAddPhoto: () => void
   onEdit: () => void
 }) {
@@ -728,7 +757,7 @@ function Hub({
       </div>
 
       <div className="border border-slate-200 rounded-xl p-3 space-y-3">
-        <PreviewBox job={job} token={token} hasPhoto={!!profile.photo} caption={caption} onRetry={onRetry} onAddPhoto={onAddPhoto} onPickCategory={onPickCategory} />
+        <PreviewBox job={job} token={token} hasPhoto={!!profile.photo} caption={caption} fit={fit} onRetry={onRetry} onRedo={onRedo} onAddPhoto={onAddPhoto} onPickCategory={onPickCategory} />
         {usingModelPhoto && (
           <p className="text-[12px] text-slate-500">
             This page has no photo of just the clothing, so the try-on uses the photo of the model — it may copy how the model wears it.

@@ -3,7 +3,7 @@
 // fit.ts and are shown next to the image, but are not part of the prompt — the images are general looks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fitRanges, type FitKey, type FitRanges, type Profile } from '../lib/fit'
-import { DEFAULT_MODEL, fitPrompt, runNanoBanana } from '../lib/nanoBanana'
+import { DEFAULT_MODEL, fitPrompt, runNanoBanana, withFeedback, type Feedback } from '../lib/nanoBanana'
 import { blobToDataUrl, normalizeImage } from '../lib/tryon'
 import type { ProductInfo } from '../lib/types'
 
@@ -77,7 +77,7 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
   )
 
   const ensureFit = useCallback(
-    async (fit: FitKey, force = false) => {
+    async (fit: FitKey, force = false, feedback?: Feedback) => {
       const target = idFor(fit)
       if (!target || !product || !profile?.photo || !garmentUrl || !apiKey || !key) return
       const { id, range } = target
@@ -112,7 +112,7 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
         const garment = await memo(garmentRef.current, garmentUrl, () => fetchGarment(garmentUrl))
         stage = 'nano banana'
         status(`Creating the ${fit} look with Nano Banana…`)
-        const prompt = fitPrompt(product.category, fit, product.title)
+        const prompt = withFeedback(fitPrompt(product.category, fit, product.title), product.category, fit, feedback)
         const image = await runNanoBanana({ apiKey, model: modelId, personDataUrl: profile.photo, garmentDataUrl: garment, prompt, signal })
         if (signal.aborted) return dropIfRunning(id, signal)
         setJob(id, { status: 'done', image, rep: range.rep, prompt })
