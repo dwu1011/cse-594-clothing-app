@@ -19,6 +19,8 @@ export type Job =
       prompt?: string
     }
   | { status: 'error'; message: string }
+  /** no image on purpose (e.g. the garment type is unknown, so the prompt would have to guess) */
+  | { status: 'skipped'; message: string }
 
 async function fetchGarment(url: string): Promise<string> {
   const res = await fetch(url)
@@ -81,6 +83,14 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
       const existing = jobsRef.current[id]
       const orphaned = existing?.status === 'running' && !!owner.current.get(id)?.aborted
       if (existing && !orphaned && !(force && existing.status === 'error')) return
+
+      if (product.category === 'unknown') {
+        setJob(id, {
+          status: 'skipped',
+          message: 'Spotlight couldn’t tell whether this is a top, bottoms or a dress, so it didn’t make a try-on image rather than guess.',
+        })
+        return
+      }
 
       if (ctl.current.key !== key) {
         ctl.current.ac.abort()

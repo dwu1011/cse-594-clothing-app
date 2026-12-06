@@ -539,6 +539,13 @@ function PreviewBox({
     )
   } else if (current?.status === 'done') {
     body = <img src={current.image} alt="AI try-on preview" className="max-h-[52vh] w-auto rounded-lg" />
+  } else if (current?.status === 'skipped') {
+    body = (
+      <div className="text-center px-4 space-y-2">
+        <BodyOutline className="h-24 mx-auto text-slate-300" />
+        <p className="text-[13px] text-slate-600">{current.message}</p>
+      </div>
+    )
   } else if (current?.status === 'error') {
     body = (
       <div className="text-center px-4 space-y-2">
