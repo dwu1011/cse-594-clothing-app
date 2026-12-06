@@ -140,7 +140,9 @@ export default function App() {
             onRetake={() => setScreen('camera')}
             onUpload={async (f) => onPhoto(await fileToPhoto(f), 'upload', null)}
             onRemovePhoto={() => profile && updateProfile({ ...profile, photo: undefined, photoSource: undefined })}
-            onDraft={(p) => (aboutDraft.current = p)}
+            onDraft={(p) => {
+              aboutDraft.current = p
+            }}
             onContinue={(p) => {
               saveAbout(p)
               setScreen('hub')
@@ -344,7 +346,9 @@ function AboutYou({
   onContinue: (p: Profile) => void
 }) {
   const [draft, setDraft] = useState<Profile>(profile)
-  useEffect(() => onDraft(draft), [draft, onDraft])
+  useEffect(() => {
+    onDraft(draft)
+  }, [draft, onDraft])
   const [metric, setMetric] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
