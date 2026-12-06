@@ -83,7 +83,8 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
       const { id, range } = target
       const existing = jobsRef.current[id]
       const orphaned = existing?.status === 'running' && !!owner.current.get(id)?.aborted
-      if (existing && !orphaned && !(force && existing.status === 'error')) return
+      // force: retry after an error, or make a new image when the user says this one looks wrong
+      if (existing && !orphaned && !(force && (existing.status === 'error' || existing.status === 'done'))) return
 
       if (product.category === 'unknown') {
         setJob(id, {

@@ -48,7 +48,7 @@ export default function App() {
       return next
     })
   }, [])
-  const picked = scraped && scraped.category === 'unknown' ? categoryPicks[scraped.url] : undefined
+  const picked = scraped ? categoryPicks[scraped.url] : undefined
   const product = useMemo(() => (scraped && picked ? { ...scraped, category: picked } : scraped), [scraped, picked])
 
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -537,10 +537,17 @@ function PreviewBox({
   token: string
   hasPhoto: boolean
   caption: string
+  /** retry after an error, or make a new image */
   onRetry: () => void
   onAddPhoto: () => void
   onPickCategory: (c: Category) => void
 }) {
+  // the "looks wrong" panel belongs to one image: a new image (or another fit tab) closes it
+  const [wrongFor, setWrongFor] = useState<{ job: Job; types: boolean } | null>(null)
+  const wrongOpen = !!job && wrongFor?.job === job
+  const typeOpen = wrongOpen && wrongFor.types
+  const setWrongOpen = (open: boolean) => setWrongFor(open && job ? { job, types: false } : null)
+  const toggleTypes = () => job && setWrongFor({ job, types: !typeOpen })
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (job?.status !== 'running') return
@@ -599,10 +606,47 @@ function PreviewBox({
       </div>
     )
   }
+  const done = current?.status === 'done'
   return (
-    <div>
+    <div className="space-y-2">
       <div className="bg-slate-50 rounded-xl min-h-[220px] flex items-center justify-center p-2">{body}</div>
-      <p className="text-center text-[11px] text-slate-500 mt-1">{caption}</p>
+      {done && (
+        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[12px] text-amber-900">
+          <p className="font-semibold">✦ This is an AI-generated image, and AI can make mistakes.</p>
+          <p className="mt-0.5">{caption}</p>
+        </div>
+      )}
+      {done && (
+        <div className="text-center">
+          {!wrongOpen ? (
+            <LinkButton onClick={() => setWrongOpen(true)}>Something look wrong?</LinkButton>
+          ) : (
+            <div className="border border-slate-200 rounded-lg p-3 text-left space-y-2 text-[12px] text-slate-700">
+              <p className="font-semibold text-[13px] text-slate-800">What looks wrong?</p>
+              <p>
+                AI images can change the garment’s colour, length or details, miss parts like ruffles or pockets, or alter your body. Making a
+                new image often fixes it.
+              </p>
+              <div className="flex flex-col gap-1.5">
+                <Secondary onClick={onRetry}>Make a new image</Secondary>
+                <Secondary onClick={() => toggleTypes()}>It’s the wrong kind of garment</Secondary>
+              </div>
+              {typeOpen && (
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
+                  {CATEGORY_CHOICES.map(([c, label]) => (
+                    <Chip key={c} onClick={() => onPickCategory(c)}>
+                      {label}
+                    </Chip>
+                  ))}
+                </div>
+              )}
+              <div className="text-center">
+                <LinkButton onClick={() => setWrongOpen(false)}>Close</LinkButton>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -640,7 +684,7 @@ function Hub({
   const r = ranges[fit]
   const none = ranges.basis === 'none'
   const soldOut = r.sizes.filter((sz) => !ranges.rows.find((row) => row.size === sz)?.available)
-  const caption = `AI image of a general ${FIT_LABEL[fit].toLowerCase()} look. It doesn’t use the exact measurements from ${product.site}’s size guide — it only approximates how this fit could look on you.`
+  const caption = `It shows a general ${FIT_LABEL[fit].toLowerCase()} look and isn’t based on ${product.site}’s size guide or your measurements, so the garment, its fit and even your body may not look exactly right. Use the recommended size below to choose your size.`
 
   return (
     <div className="space-y-4">
@@ -715,7 +759,7 @@ function Hub({
       <SizesExplainer ranges={ranges} product={product} />
       <FitExplainer fit={fit} job={job} product={product} />
 
-      <p className="text-[12px] text-slate-500">✦ AI-generated preview · actual fit may differ</p>
+      <p className="text-[12px] text-slate-500">✦ AI-generated image · AI can make mistakes · the real fit may differ</p>
     </div>
   )
 }
