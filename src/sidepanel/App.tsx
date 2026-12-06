@@ -710,7 +710,7 @@ function Hub({
   const r = ranges[fit]
   const none = ranges.basis === 'none'
   const soldOut = r.sizes.filter((sz) => !ranges.rows.find((row) => row.size === sz)?.available)
-  const caption = `${profile.photo ? 'The garment’s shape and size, and your body,' : 'The garment’s shape and size'} might not look exactly right. The size recommendation below is based on your measurements and ${product.site}’s size guide.`
+  const caption = `The garment’s shape and size might not look exactly right.${profile.photo ? ' Your body may also be changed, for example made slimmer, taller or a different shape than in your photo.' : ''} The size recommendation below is based on your measurements and ${product.site}’s size guide.`
 
   return (
     <div className="space-y-4">
