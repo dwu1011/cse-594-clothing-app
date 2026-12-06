@@ -107,7 +107,8 @@ export function useTryon(product: ProductInfo | null, profile: Profile | null, g
         const j = jobsRef.current[id]
         if (!j || j.status === 'running') setJob(id, { status: 'running', message, started })
       }
-      status('Loading the product photo…')
+      // a new run always replaces what was there (an old image or an error) with the loading state
+      setJob(id, { status: 'running', message: 'Loading the product photo…', started })
       let stage = 'product photo'
 
       try {
